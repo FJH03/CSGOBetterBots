@@ -16,7 +16,7 @@
 #include <sdkhooks>
 #include <smlib>
 #include <botmimic>
-#include <eItems>
+#include <bot_weapon_slots>
 
 #undef REQUIRE_EXTENSIONS
 #include <dhooks>
@@ -119,7 +119,7 @@ ArrayList g_hSortedCategoryList;
 ArrayList g_hBotMimicsRecord[MAXPLAYERS+1] = {null,...};
 int g_iBotMimicTick[MAXPLAYERS+1] = {0,...};
 int g_iBotMimicRecordTickCount[MAXPLAYERS+1] = {0,...};
-int g_iBotActiveWeapon[MAXPLAYERS+1] = {-1,...};
+int g_iBotActiveWeaponRef[MAXPLAYERS+1] = {-1,...};
 bool g_bBotSwitchedWeapon[MAXPLAYERS+1];
 bool g_bValidTeleportCall[MAXPLAYERS+1];
 BookmarkWhileMimicing g_iBotMimicNextBookmarkTick[MAXPLAYERS+1];
@@ -227,7 +227,7 @@ public void OnPluginStart()
 	
 	GameData hGameConfig = new GameData("botmimic.games");
 	if (hGameConfig == null)
-		SetFailState("Failed to find botstuff.games game config.");
+		SetFailState("Failed to find botmimic.games game config.");
 	
 	StartPrepSDKCall(SDKCall_Entity);
 	PrepSDKCall_SetFromConf(hGameConfig, SDKConf_Signature, "CBaseEntity::SetLocalOrigin");
@@ -243,6 +243,7 @@ public void OnPluginStart()
 	PrepSDKCall_SetFromConf(hGameConfig, SDKConf_Virtual, "Weapon_Switch");
 	PrepSDKCall_AddParameter(SDKType_CBaseEntity, SDKPass_Pointer, VDECODE_FLAG_ALLOWNULL);
 	PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
+	PrepSDKCall_SetReturnInfo(SDKType_Bool, SDKPass_Plain);
 	if ((g_hSwitchWeaponCall = EndPrepSDKCall()) == null)SetFailState("Failed to create SDKCall for Weapon_Switch offset!");
 	
 	delete hGameConfig;
@@ -483,6 +484,38 @@ public void OnPlayerRunCmdPost(int client, int buttons, int impulse, const float
 	g_iRecordedTicks[client]++;
 }
 
+static int FindPlaybackWeapon(int client, CSWeaponID id)
+{
+	if (!CS_IsValidWeaponID(id))
+		return -1;
+
+	char alias[64], classname[72];
+	if (CS_WeaponIDToAlias(id, alias, sizeof(alias)))
+	{
+		if (StrContains(alias, "weapon_") == 0 || StrContains(alias, "item_") == 0)
+			strcopy(classname, sizeof(classname), alias);
+		else
+			FormatEx(classname, sizeof(classname), "weapon_%s", alias);
+
+		int held = Client_GetWeapon(client, classname);
+		if (held != -1)
+			return held;
+	}
+
+	int defIndex = CS_WeaponIDToItemDefIndex(id);
+	int count = GetEntPropArraySize(client, Prop_Send, "m_hMyWeapons");
+	for (int i = 0; i < count; i++)
+	{
+		int held = GetEntPropEnt(client, Prop_Send, "m_hMyWeapons", i);
+		if (held != -1 && HasEntProp(held, Prop_Send, "m_iItemDefinitionIndex")
+			&& GetEntProp(held, Prop_Send, "m_iItemDefinitionIndex") == defIndex)
+			return held;
+	}
+
+	int slot = GetBotWeaponSlot(defIndex);
+	return slot < 0 ? -1 : GetPlayerWeaponSlot(client, slot);
+}
+
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon, int &subtype, int &cmdnum, int &tickcount, int &seed, int mouse[2])
 {
 	// Bot is mimicing something
@@ -588,7 +621,9 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	{
 		g_bValidTeleportCall[client] = true;
 		TeleportEntity(client, g_fInitialPosition[client], g_fInitialAngles[client], fActualVelocity);
-		SDKCall(g_hSwitchWeaponCall, client, GetPlayerWeaponSlot(client, CS_SLOT_KNIFE), 0);
+		int knife = GetPlayerWeaponSlot(client, CS_SLOT_KNIFE);
+		if (knife != -1)
+			SDKCall(g_hSwitchWeaponCall, client, knife, 0);
 		
 		Call_StartForward(g_hfwdOnPlayerMimicLoops);
 		Call_PushCell(client);
@@ -605,31 +640,22 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	
 	if(iFrame.newWeapon != CSWeapon_NONE)
 	{
-		char sAlias[64];
-		CS_WeaponIDToAlias(iFrame.newWeapon, sAlias, sizeof(sAlias));
-		
-		Format(sAlias, sizeof(sAlias), "weapon_%s", sAlias);
-		
-		if(Client_HasWeapon(client, sAlias))
+		int selected = FindPlaybackWeapon(client, iFrame.newWeapon);
+		g_bBotSwitchedWeapon[client] = selected != -1;
+		if (selected != -1)
 		{
-			weapon = Client_GetWeapon(client, sAlias);
-			g_iBotActiveWeapon[client] = weapon;
-			g_bBotSwitchedWeapon[client] = true;
-			SDKCall(g_hSwitchWeaponCall, client, weapon, 0);
-		}
-		else
-		{
-			weapon = GetPlayerWeaponSlot(client, eItems_GetWeaponSlotByClassName(sAlias));
-			g_iBotActiveWeapon[client] = weapon;
-			g_bBotSwitchedWeapon[client] = true;
-			SDKCall(g_hSwitchWeaponCall, client, weapon, 0);
+			weapon = selected;
+			g_iBotActiveWeaponRef[client] = EntIndexToEntRef(selected);
+			SDKCall(g_hSwitchWeaponCall, client, selected, 0);
 		}
 	}
 	// Switch the weapon on the next frame after it was selected.
 	else if (g_bBotSwitchedWeapon[client])
 	{
 		g_bBotSwitchedWeapon[client] = false;
-		SDKCall(g_hSwitchWeaponCall, client, g_iBotActiveWeapon[client], 0);
+		int selected = EntRefToEntIndex(g_iBotActiveWeaponRef[client]);
+		if (selected != -1 && GetEntPropEnt(selected, Prop_Send, "m_hOwnerEntity") == client)
+			SDKCall(g_hSwitchWeaponCall, client, selected, 0);
 	}
 	
 	// See if there's a bookmark on this tick
@@ -697,7 +723,7 @@ public Action Hook_WeaponCanSwitchTo(int client, int weapon)
 	if(g_hBotMimicsRecord[client] == null)
 		return Plugin_Continue;
 	
-	if(g_iBotActiveWeapon[client] != weapon)
+	if(EntRefToEntIndex(g_iBotActiveWeaponRef[client]) != weapon)
 		return Plugin_Stop;
 
 	return Plugin_Continue;
@@ -1893,7 +1919,7 @@ BMError PlayRecord(int client, const char[] path)
 	g_iBotMimicTick[client] = 0;
 	g_iBotMimicRecordTickCount[client] = iFileHeader.FH_tickCount;
 	g_iCurrentAdditionalTeleportIndex[client] = 0;
-	g_iBotActiveWeapon[client] = INVALID_ENT_REFERENCE;
+	g_iBotActiveWeaponRef[client] = INVALID_ENT_REFERENCE;
 	g_bBotSwitchedWeapon[client] = false;
 	
 	// Cache at which tick we should fire the first OnPlayerMimicBookmark forward.

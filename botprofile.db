@@ -84,7 +84,7 @@ Template SniperPro
 		WeaponPreference = awp
 		WeaponPreference = ak47
 		WeaponPreference = m4a1_silencer
-		WeaponPreference = m4a1
+		WeaponPreference = m4a4
 		WeaponPreference = ssg08
 		WeaponPreference = mp9
 		WeaponPreference = mac10
@@ -97,7 +97,7 @@ End
 Template Rifle
         WeaponPreference = ak47
 		WeaponPreference = m4a1_silencer
-		WeaponPreference = m4a1
+		WeaponPreference = m4a4
 		WeaponPreference = aug
 		WeaponPreference = mp9
 		WeaponPreference = mac10
@@ -111,7 +111,7 @@ Template Punch
         WeaponPreference = sg556
         WeaponPreference = aug
         WeaponPreference = m4a1_silencer
-        WeaponPreference = m4a1
+        WeaponPreference = m4a4
         WeaponPreference = ak47
         WeaponPreference = negev
         WeaponPreference = m249
@@ -128,7 +128,7 @@ Template Sniper
         WeaponPreference = g3sg1
         WeaponPreference = ak47
         WeaponPreference = m4a1_silencer
-        WeaponPreference = m4a1
+        WeaponPreference = m4a4
         WeaponPreference = sg556
         WeaponPreference = aug
         WeaponPreference = negev
@@ -145,7 +145,7 @@ Template Power
         WeaponPreference = g3sg1
         WeaponPreference = ak47
         WeaponPreference = m4a1_silencer
-        WeaponPreference = m4a1
+        WeaponPreference = m4a4
         WeaponPreference = xm1014
         WeaponPreference = sg556
         WeaponPreference = aug
@@ -159,7 +159,7 @@ Template AutoSniper
         WeaponPreference = g3sg1
         WeaponPreference = awp
         WeaponPreference = m4a1_silencer
-        WeaponPreference = m4a1
+        WeaponPreference = m4a4
         WeaponPreference = ak47
         WeaponPreference = sg556
         WeaponPreference = aug
@@ -176,7 +176,7 @@ Template Spray
         WeaponPreference = p90
         WeaponPreference = mp7
         WeaponPreference = m4a1_silencer
-        WeaponPreference = m4a1
+        WeaponPreference = m4a4
         WeaponPreference = ak47
         WeaponPreference = aug
         WeaponPreference = sg556

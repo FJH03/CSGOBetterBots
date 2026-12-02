@@ -4,89 +4,95 @@
 	{
 		"Signatures"
 		{
+			// Win64 function names are exported by the self-built server.dll.
+			"TheBotsAnchor"
+			{
+				"library" "server"
+				"windows64" "@TheBots"
+			}
 			"CCSBot::MoveTo"
 			{
 				// 'Checking out where our friend was killed' > 2
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x8B\x55\x08\x8B\x02\x89\x81\x40\x3D\x00\x00"
+				"windows64"	"@CCSBot_MoveTo"
 			}
 			"CBaseAnimating::LookupBone"
 			{
 				// Has 'weapon_bone' string
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x56\x57\x8B\xF9\x83\xBF\xC0\x04\x00\x00\x00\x75\x2A\xA1\x2A\x2A\x2A\x2A\x8B\x30\x8B\x07\xFF\x50\x18\x8B\x0D\x2A\x2A\x2A\x2A\x50\xFF\x56\x04\x85\xC0\x74\x2A\x8B\xCF\xE8\x2A\x2A\x2A\x2A\x8B\x8F\xC0\x04\x00\x00\x85\xC9\x0F\x84\x2A\x2A\x2A\x2A"
+				"windows64"	"@CBaseAnimating_LookupBone"
 			}
 			"CBaseAnimating::GetBonePosition"
 			{
 				// Is used in a function that has the 'head_0' string
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xE4\xF8\x83\xEC\x30\x56\x57\x8B\xF9\x83\xBF\xC0\x04\x00\x00\x00\x75\x2A\xA1\x2A\x2A\x2A\x2A\x8B\x30\x8B\x07\xFF\x50\x18\x8B\x0D\x2A\x2A\x2A\x2A\x50\xFF\x56\x04\x85\xC0\x74\x2A\x8B\xCF\xE8\x2A\x2A\x2A\x2A\x8B\x87\xC0\x04\x00\x00"
+				"windows64"	"@CBaseAnimating_GetBonePosition"
 			}
 			"CCSBot::IsVisible"
 			{
 				// Uses 'CCSBot::IsVisible( pos )' string
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xE4\xF8\x83\xEC\x6C\x53\x56\x8B\xF1\x8B\x0D\x2A\x2A\x2A\x2A\x57\x8B\x81\x0C\x10\x00\x00"
+				"windows64"	"@CCSBot_IsVisiblePos"
 			}
 			"CCSBot::IsAtHidingSpot"
 			{
 				// Is in the if statement after the if statement with the number '0.33000001' inside CCSBot::Update
 				"library"	"server"
 				"windows"	"\x8D\x81\x68\x3D\x00\x00\x39\x81\x88\x3E\x00\x00\x74\x2A\x32\xC0\xC3"
+				"windows64"	"@CCSBot_IsAtHidingSpot"
 			}
 			"CCSBot::EquipBestWeapon"
 			{
 				// Has 'weapon_knife' string
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x80\x7D\x08\x00\x56\x8B\xF1\x75\x2A"
+				"windows64"	"@CCSBot_EquipBestWeapon"
 			}
 			"CCSBot::SetLookAt"
 			{
 				// Has '%3.1f SetLookAt( %s ), duration = %f\n' string
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xE4\xF8\x56\x57\x8B\x3D\x2A\x2A\x2A\x2A"
+				"windows64"	"@CCSBot_SetLookAt"
 			}
 			"CCSBot::PickNewAimSpot"
 			{
 				// Has 'mp_damage_headshot_only' string
 				"library" 	"server"
 				"windows" 	"\x55\x8B\xEC\x83\xE4\xF8\x83\xEC\x20\x56\x8B\xF1\x57\x8B\x8E\x04\x5E\x00\x00"
+				"windows64"	"@CCSBot_PickNewAimSpot"
 			}
 			"CCSBot::Update"
 			{
 				// Has 'CCSBot::Update' string
 				"library" 	"server"
 				"windows" 	"\x55\x8B\xEC\x83\xE4\xF8\x83\xEC\x4C\x53\x8B\xD9\x8B\x0D\x2A\x2A\x2A\x2A\x56\x57\x8B\x81\x0C\x10\x00\x00"
+				"windows64"	"@CCSBot_Update"
 			}
 			"CCSBot::ThrowGrenade"
 			{
 				// Has '%3.2f: Grenade: START_THROW\n' string
 				"library" 	"server"
 				"windows" 	"\x55\x8B\xEC\x83\xE4\xC0\x83\xEC\x3C\x56\x8B\xF1\xE8\x2A\x2A\x2A\x2A"
-			}
-			"BotCOS"
-			{
-				// Is inside CCSBot::Upkeep which has 'CCSBot::Upkeep' string
-				"library" 	"server"
-				"windows" 	"\x55\x8B\xEC\x83\xE4\xF8\x83\xEC\x08\xF3\x0F\x11\x44\x24\x04\xD9\x44\x24\x04\xD9\x05\x2A\x2A\x2A\x2A\xE8\x2A\x2A\x2A\x2A\xD9\x5C\x24\x04\xF3\x0F\x10\x4C\x24\x04"
-			}
-			"BotSIN"
-			{
-				// Is inside CCSBot::Upkeep which has 'CCSBot::Upkeep' string
-				"library" 	"server"
-				"windows" 	"\x55\x8B\xEC\x83\xE4\xF8\x83\xEC\x08\xF3\x0F\x5C\x05\x2A\x2A\x2A\x2A"
+				"windows64"	"@CCSBot_ThrowGrenade"
 			}
 			"SetCrosshairCode"
 			{
 				// Is called in a function that is below the string 'CrosshairCode'
 				"library" 	"server"
 				"windows" 	"\x55\x8B\xEC\x56\x8B\x75\x08\x57\x8B\xF9\x83\xBC\xB7\x08\x28\x00\x00\x00"
+				"windows64"	"@SetCrosshairCode"
 			}
 			"CCSBot::IsVisible(player)"
 			{
 				// Uses 'CCSBot::IsVisible( player )' string
 				"library" 	"server"
 				"windows" 	"\x55\x8B\xEC\x83\xE4\xF8\x83\xEC\x1C\x53\x8B\xD9\x8B\x0D\x2A\x2A\x2A\x2A"
+				"windows64"	"@CCSBot_IsVisiblePlayer"
 			}
 			"CheckAreaAgainstAllZoneAreas"
 			{
@@ -99,78 +105,91 @@
 				//Has the string 'CBotManager::IsLineBlockedBySmoke'
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xEC\x0C\xA1\x2A\x2A\x2A\x2A\x53\x56\x57\x8B\xF9\x8B\x88\x0C\x10\x00\x00"
+				"windows64"	"@CBotManager_IsLineBlockedBySmoke"
 			}
 			"CCSBot::GetPartPosition"
 			{
 				//Has the string 'CCSBot::GetPartPosition'
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x8B\x0D\x2A\x2A\x2A\x2A\x56\x57\x8B\xB9\x0C\x10\x00\x00\x85\xFF\x74\x2A\x6A\x04\x6A\x00\x68\x2A\x2A\x2A\x2A\x6A\x00\x68\x2A\x2A\x2A\x2A\xFF\x15\x2A\x2A\x2A\x2A\x8B\x0D\x2A\x2A\x2A\x2A"
+				"windows64"	"@CCSBot_GetPartPosition"
 			}
 			"CCSBot::Blind"
 			{
 				//Has string 'Blinded: holdTime = %3.2f, fadeTime = %3.2f, alpha = %3.2f\n'
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xE4\xC0\xF3\x0F\x10\x45\x10"
+				"windows64"	"@CCSBot_Blind"
 			}
 			"BotBombStatusMeme::Interpret"
 			{
 				//Is right next to BotBombStatusMeme::`vftable'
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xE4\xF8\x51\x8B\x41\x04"
+				"windows64"	"@BotBombStatusMeme_Interpret"
 			}
 			"CCSBot::FindMostDangerousThreat"
 			{
 				//Has the string 'CCSBot::FindMostDangerousThreat'
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x81\xEC\xEC\x00\x00\x00"
+				"windows64"	"@CCSBot_FindMostDangerousThreat"
 			}
 			"CCSPlayer::AddAccount"
 			{
 				//Has the string '%s spent %d on a %s (while being controlled by %s)\t\t(total left: %d)\n'
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xE4\xF8\x81\xEC\x4C\x01\x00\x00\x53\x56\x57\x8B\xF9\x8B\x07"
+				"windows64"	"@CCSPlayer_AddAccount"
 			}
 			"CCSBot::OnAudibleEvent"
 			{
 				// Has 'Heard noise' string
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xE4\xF0\x83\xEC\x58\x56\x57\x8B\xF9\xF3\x0F\x11\x5C\x24\x24"
+				"windows64"	"@CCSBot_OnAudibleEvent"
 			}
 			"CCSBot::TryToRetreat"
 			{
 				// Is inside CCSBot state machine, has 'Retreating to a safe spot!\n' string
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xEC\x14\x83\x3D\x2A\x2A\x2A\x2A\x00"
+				"windows64"	"@CCSBot_TryToRetreat"
 			}
 			"CCSBot::CanSeeLooseBomb"
 			{
 				// Is near CCSBot::CanSeePlantedBomb
 				"library"	"server"
 				"windows"	"\x51\x56\x57\x8B\xF9\x8B\x0D\x2A\x2A\x2A\x2A\x83\xB9\x64\x18\x00\x00\x01"
+				"windows64"	"@CCSBot_CanSeeLooseBomb"
 			}
 			"CCSBot::EscapeFromBomb"
 			{
 				// Tiny function: SetTask(ESCAPE_FROM_BOMB=9) + SetState, called from CCSBot::Update and RespondToRadioCommands
 				"library"	"server"
 				"windows"	"\x51\x8D\x81\xC4\x3D\x00\x00\xC7\x81\x94\x3E\x00\x00\x09\x00\x00\x00"
+				"windows64"	"@CCSBot_EscapeFromBomb"
 			}
 			"BotChatterInterface::GoingToPlantTheBomb"
 			{
 				// Has 'GoingToPlantBomb' phrase string, attaches BotFollowMeme
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\xA1\x2A\x2A\x2A\x2A\x83\xEC\x0C\x80\xB8\x64\x1D\x00\x00\x00\x56\x57\x8B\xF9\x0F\x85"
+				"windows64"	"@BotChatterInterface_GoingToPlantTheBomb"
 			}
 			"BotFollowMeme::Interpret"
 			{
 				// Has 'CoveringFriend' phrase string, checks IsRogue/IsBusy then travel distance
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xEC\x28\x57\x8B\x7D\x0C\x8B\xCF\xE8\x2A\x2A\x2A\x2A\x84\xC0"
+				"windows64"	"@BotFollowMeme_Interpret"
 			}
 			"PickupHostageState::OnEnter"
 			{
 				// Crouch() vcall then SetDisposition(SELF_DEFENSE) write to m_disposition
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x51\x56\x8B\x75\x08\x8B\xCE\x8B\x06\xFF\x90\xB0\x08\x00\x00\xC7\x86\xF4\x5D\x00\x00"
+				"windows64"	"@PickupHostageState_OnEnter"
 			}
 			"CCSBot::Hide"
 			{
@@ -178,176 +197,255 @@
 				// movss operand wildcarded (absolute rdata address)
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xE4\xF8\x83\xEC\x08\xF3\x0F\x10\x1D\x2A\x2A\x2A\x2A\x56\x57\x8B\x7D\x08\x8B\xF1\x6A\x01"
+				"windows64"	"@CCSBot_Hide"
 			}
 			"CCSBot::Wiggle"
 			{
 				// Stuck strafe/wiggle logic, ends with the m_stuckJumpTimer jump attempt
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xEC\x28\x56\x8B\xF1\x57\x80\xBE\xB1\x3B\x00\x00\x00"
+				"windows64"	"@CCSBot_Wiggle"
 			}
 			"CCSBot::RespondToGrenades"
 			{
-				// Contains GrenadeResponse: flashbang turn-away, grenade flee logic
+				// Win64: GrenadeResponse::operator(), containing flashbang turn-away and grenade flee logic
 				"library"	"server"
 				"windows"	"\x53\x8B\xDC\x83\xEC\x08\x83\xE4\xF8\x83\xC4\x04\x55\x8B\x6B\x04\x89\x6C\x24\x04\x8B\xEC\x83\xEC\x30\x56\x8B\x73"
+				"windows64"	"@GrenadeResponse_Apply"
 			}
 			"AttackState::OnUpdate"
 			{
 				// Contains the sniper close-range / shotgun long-range pistol switches
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xE4\xF0\x83\xEC\x38\x56\x8B\x75\x08\x89\x4C\x24\x14\x8B\xCE\x57"
+				"windows64"	"@AttackState_OnUpdate"
 			}
 			"MoveToState::OnUpdate"
 			{
 				// Contains the hostage approach: watch range, random strafe, useRange gate
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xE4\xF8\x83\xEC\x28\x56\x8B\x75\x08\x57\x89\x4C\x24\x0C\x8B\x86\xD4\x00\x00\x00"
+				"windows64"	"@MoveToState_OnUpdate"
+			}
+			"CCSBot::ApplyViewDrift"
+			{
+				"library" "server"
+				"windows64" "@CCSBot_ApplyViewDrift"
 			}
 			"CCSBot::Upkeep"
 			{
-				// Contains BotCOS/BotSIN calls, checks IsUsingSniperRifle for aim servo
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x83\xEC\x10\x53\x56\x8B\xF1\x8B\x0D\x2A\x2A\x2A\x2A\x8B\x99\x0C\x10\x00\x00"
+				"windows64"	"@CCSBot_Upkeep"
 			}
 			"CSGameState::OnBombPlanted"
 			{
 				// SetBombState(PLANTED) guard at start, then team gate before UpdatePlantedBomb
 				"library"	"server"
 				"windows"	"\x55\x8B\xEC\x56\x8B\xF1\x57\x83\x7E\x08\x02\x74\x07"
+				"windows64"	"@CSGameState_OnBombPlanted"
 			}
 		}
 		"Offsets"
 		{
+			// Win64 field layouts verified with the server.pdb for server.dll SHA256
+			// AEC660EF3CB24A4AF96B360E03F29025BF2C6E82E28BA6EE6E2CA7CA62255731.
 			"CCSBot::m_targetSpot"
 			{
 				//Is inside CCSBot::PickNewAimSpot
 				"windows"      "23976"
+				"windows64" "28188"
 			}
 			"CCSBot::m_nearbyEnemyCount"
 			{
 				//Is inside CCSBot::DebugDisplay near 'Nearby enemies = %d' string
 				"windows"	   "24112"
+				"windows64" "28332"
 			}
 			"CCSBot::m_nearbyFriendCount"
 			{
 				//Is inside CCSBot::DebugDisplay near 'Nearby friends = %d' string
 				"windows"	   "24636"
+				"windows64" "28856"
 			}
 			"CCSBot::m_safeTime"
 			{
 				//Read/written by inlined AdjustSafeTime in CCSBot::Blind: movss xmm0, [esi+3C58h]
 				"windows"	   "15448"
+				"windows64" "16512"
 			}
 			"CCSBotManager::m_earliestBombPlantTimestamp"
 			{
 				//IsTimeToPlantBomb() = curtime >= [TheBots+1D54h]
 				"windows"	   "7508"
+				"windows64" "7100"
 			}
 			"CCSBotManager::m_looseBomb"
 			{
 				//CHandle read by GetLooseBomb: mov ecx, [ecx+1D5Ch]; -1 = no loose bomb
 				"windows"	   "7516"
+				"windows64" "7108"
 			}
 			"CCSBotManager::m_roundStartTimestamp"
 			{
 				//Elapsed round time computed as curtime - [TheBots+1E68h] in AdjustSafeTime inline
 				"windows"	   "7784"
+				"windows64" "7356"
 			}
 			"CCSBot::m_disposition"
 			{
 				//Written as [esi+5DF4h] in PickupHostageState::OnEnter (SetDisposition inline)
 				"windows"	   "24052"
+				"windows64" "28264"
 			}
 			"CCSBot::m_fireWeaponTimestamp"
 			{
 				//Is inside CCSBot::FireWeaponAtEnemy which is a little bit above the string 'Switching targets to retaliate against new attacker!\n' inside another function
 				"windows"	   "24700"
+				"windows64" "28952"
 			}
 			"CCSBot::m_isEnemyVisible"
 			{
 				//Is in CCSBot::Update above the string 'Ouch! Retaliating!\n'
 				"windows"	   "24072"
+				"windows64" "28292"
 			}
 			"CCSBot::m_pLocalProfile"
 			{
 				//Is inside CCSBot::DebugDisplay right next to the string 'Skill: %d%%'
 				"windows"	   "15164"
+				"windows64" "16392"
 			}
 			"CCSBot::m_mustRunTimer"
 			{
 				//CountdownTimer written by CCSBot::Hurry: lea esi, [edi+3C88h]. While
 				//running, CCSBot::Walk() no-ops. Layout: duration @+0, timestamp @+4.
 				"windows"	   "15496"
+				"windows64" "25624"
 			}
 			"CCSBot::m_safeTime"
 			{
 				//Is inside CCSBot::DebugDisplay near the string 'SafeTime: %3.2f'
 				"windows"	   "15448"
+				"windows64" "16512"
 			}
 			"CCSBot::m_enemy"
 			{
 				//Is inside CCSBot::DebugDisplay near the string 'ATTACKING: %s'
 				"windows"	   "24068"
+				"windows64" "28288"
 			}
 			"CCSBot::m_lookAtSpotState"
 			{
 				//A little bit above the string '%3.2f: Grenade: FINISH_THROW\n'
 				"windows"	   "23080"
+				"windows64" "26608"
 			}
 			"CCSBot::m_morale"
 			{
 				//Near the string 'Morale: %s'
 				"windows"	   "15440"
+				"windows64" "16504"
 			}
 			"CCSBot::m_state"
 			{
 				// server.dll 2023-10-10: SetState at 104F6D40 reads [esi+3E88h].
 				"windows" "16008"
+				"windows64" "17232"
 			}
 			"CCSBot::m_fetchBombState"
 			{
 				// Constructor 104E42A9 installs FetchBombState vtable at [esi+3D54h].
 				"windows" "15700"
+				"windows64" "16832"
 			}
 			"CCSBot::m_task"
 			{
 				//Right next to the string 'Task: %s'
 				"windows"	   "16020"
+				"windows64" "17248"
 			}
 			"CCSBot::m_disposition"
 			{
 				//Is in the line above 'Disposition: %s'
 				"windows"	   "24052"
+				"windows64" "28264"
 			}
 			"CCSBot::m_ignoreEnemiesTimer.m_timestamp"
 			{
 				//m_ignoreEnemiesTimer is right after m_disposition (CountdownTimer: vtable + m_duration + m_timestamp), right before m_enemy (24068)
 				"windows"	   "24064"
+				"windows64" "28284"
 			}
 			"CCSPlayer::m_blindUntilTime"
 			{
 				//Written in CCSPlayer::Blind via maxss, read by every bot IsBlind gate and the flash assist check at death
 				"windows"	   "5464"
+				"windows64" "6200"
 			}
 			"CCSBot::m_bomber"
 			{
 				//CHandle to spotted bomb carrier, read in CCSBot::Update SpottedBomber sequence, cleared to -1 on reset
 				"windows"	   "24632"
+				"windows64" "28852"
 			}
 			"CCSBot::m_chatter"
 			{
 				//Pointer to BotChatterInterface, dereferenced as [ccsbot+61CCh] at every GetChatter() call site
 				"windows"	   "25036"
+				"windows64" "29312"
 			}
 			"CCSBot::m_isStuck"
 			{
 				//Bool set to 1 in CCSBot::StuckCheck after the STUCK debug print, cleared on ResetStuckMonitor
 				"windows"	   "24895"
+				"windows64" "29163"
 			}
 			"Weapon_Switch"
 			{
 				//From sdkhooks gamedata
 				"windows"	"289"
+				"windows64" "288"
+			}
+			"BotProfile::m_weaponPreference"
+			{
+				"windows" "32"
+				"windows64" "36"
+			}
+			"BotProfile::m_weaponPreferenceCount"
+			{
+				"windows" "64"
+				"windows64" "68"
+			}
+			"BotProfile::m_lookAngleMaxAccelNormal"
+			{
+				"windows" "104"
+				"windows64" "108"
+			}
+			"BotProfile::m_lookAngleMaxAccelAttacking"
+			{
+				"windows" "116"
+				"windows64" "120"
+			}
+			"BotProfile::m_reactionTime"
+			{
+				"windows" "84"
+				"windows64" "88"
+			}
+			"BotProfile::m_aggression"
+			{
+				"windows" "4"
+				"windows64" "8"
+			}
+			"CountdownTimer::m_duration"
+			{
+				"windows" "4"
+				"windows64" "8"
+			}
+			"CountdownTimer::m_timestamp"
+			{
+				"windows" "8"
+				"windows64" "12"
 			}
 		}
 		"Addresses"
@@ -356,10 +454,16 @@
 			{
 				"windows"
 				{
-					"signature"	"CheckAreaAgainstAllZoneAreas"
-					"read"		"8"
+					"signature" "CheckAreaAgainstAllZoneAreas"
+					"read" "8"
+					"read" "0"
 				}
-				"read"		"0"
+				"windows64"
+				{
+					// Dereference the exported CBotManager* variable.
+					"signature" "TheBotsAnchor"
+					"read" "0"
+				}
 			}
 		}
 		"Functions"
@@ -409,20 +513,6 @@
 				"return" "void"
 				"this" "entity"
 			}
-			"BotCOS"
-			{
-				"signature" "BotCOS"
-				"callconv" "fastcall"
-				"return" "float"
-				"this" "ignore"
-			}
-			"BotSIN"
-			{
-				"signature" "BotSIN"
-				"callconv" "fastcall"
-				"return" "float"
-				"this" "ignore"
-			}
 			"CCSBot::GetPartPosition"
 			{
 				"signature" "CCSBot::GetPartPosition"
@@ -440,6 +530,11 @@
 						"type" "int"
 					}
 				}
+				"windows64"
+				{
+					"callconv" "thiscall"
+					"this" "entity"
+				}
 			}
 			"CCSBot::OnAudibleEvent"
 			{
@@ -452,6 +547,10 @@
 					"event"
 					{
 						"type" "int"
+						"windows64"
+						{
+							"type" "objectptr"
+						}
 					}
 					"player"
 					{
@@ -460,7 +559,10 @@
 					"range"
 					{
 						"type" "float"
-						"register" "xmm3"
+						"windows"
+						{
+							"register" "xmm3"
+						}
 					}
 					"priority"
 					{
@@ -477,6 +579,10 @@
 					"actualOrigin"
 					{
 						"type" "int"
+						"windows64"
+						{
+							"type" "vectorptr"
+						}
 					}
 				}
 			}
@@ -516,6 +622,13 @@
 				"return" "void"
 				"this" "entity"
 			}
+			"CCSBot::ApplyViewDrift"
+			{
+				"signature" "CCSBot::ApplyViewDrift"
+				"callconv" "thiscall"
+				"return" "void"
+				"this" "ignore"
+			}
 			"CCSBot::Upkeep"
 			{
 				"signature" "CCSBot::Upkeep"
@@ -542,6 +655,13 @@
 					"verify"	"\x51\x8B\xCB\xE8\xEF\x75\x00\x00\x84\xC0"
 					"patch"		"\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90"
 				}
+				"windows64"
+				{
+					// Return false at the automatic EquipGrenade call; preserve test/skip branch.
+					"offset" "0x7FC"
+					"verify" "\xE8\x2F\x61\x00\x00"
+					"patch" "\x33\xC0\x90\x90\x90"
+				}
 			}
 			"CCSBot::Update::ThrowGrenade"
 			{
@@ -551,6 +671,13 @@
 					"offset"	"9A4h"
 					"verify"	"\x8B\xCB\x50\xE8\xC4\x79\x00\x00"
 					"patch"		"\x90\x90\x90\x90\x90\x90\x90\x90"
+				}
+				"windows64"
+				{
+					// Skip the built-in ThrowGrenade call.
+					"offset" "0x81F"
+					"verify" "\xE8\xAC\x80\x00\x00"
+					"patch" "\x90\x90\x90\x90\x90"
 				}
 			}
 			"BotBombStatusMeme::Interpret::AlwaysHelp"
@@ -562,6 +689,13 @@
 					"verify"	"\x39\x86\x88\x3E\x00\x00\x75\x37"
 					"patch"		"\x90\x90\x90\x90\x90\x90\x90\x90"
 				}
+				"windows64"
+				{
+					// Remove only the IsHunting rejection; retain rogue and enemy checks.
+					"offset" "0x8C"
+					"verify" "\x74\x31"
+					"patch" "\x90\x90"
+				}
 			}
 			"CCSBot::Update::AutoEscape"
 			{
@@ -572,6 +706,13 @@
 					"verify"	"\xE8\x36\xD7\xFF\xFF"
 					"patch"		"\x90\x90\x90\x90\x90"
 				}
+				"windows64"
+				{
+					// Skip built-in EscapeFromBomb call.
+					"offset" "0xDEB"
+					"verify" "\xE8\x30\xC9\xFF\xFF"
+					"patch" "\x90\x90\x90\x90\x90"
+				}
 			}
 			"CSGameState::OnBombPlanted::CTsKnowBomb"
 			{
@@ -581,6 +722,13 @@
 					"offset"	"35h"
 					"verify"	"\x0F\x85\x82\x00\x00\x00"
 					"patch"		"\x90\x90\x90\x90\x90\x90"
+				}
+				"windows64"
+				{
+					// Remove T-only gate; retain valid planter check before UpdatePlantedBomb.
+					"offset" "0x45"
+					"verify" "\x75\x2A"
+					"patch" "\x90\x90"
 				}
 			}
 			"BotFollowMeme::Interpret::NoDistanceLimit"
@@ -594,6 +742,13 @@
 					"verify"	"\x77\x25"
 					"patch"		"\x90\x90"
 				}
+				"windows64"
+				{
+					// Remove >1000 travel distance rejection; retain unreachable check.
+					"offset" "0x18E"
+					"verify" "\x77\x29"
+					"patch" "\x90\x90"
+				}
 			}
 			"CCSBot::Wiggle::NoStuckJump"
 			{
@@ -605,6 +760,13 @@
 					"offset"	"3E8h"
 					"verify"	"\x76\x50"
 					"patch"		"\xEB\x50"
+				}
+				"windows64"
+				{
+					// Always skip stuck jump timer body after preserved XMM restores.
+					"offset" "0x515"
+					"verify" "\x76\x49"
+					"patch" "\xEB\x49"
 				}
 			}
 			"CCSBot::Update::MoveWhileReloading"
@@ -620,6 +782,13 @@
 					"verify"	"\x74\x1A"
 					"patch"		"\xEB\x1A"
 				}
+				"windows64"
+				{
+					// Always skip reload-only movement freeze.
+					"offset" "0x11D8"
+					"verify" "\x74\x1D"
+					"patch" "\xEB\x1D"
+				}
 			}
 			"CCSBot::RespondToGrenades::FlashEarlyReact"
 			{
@@ -633,6 +802,13 @@
 					"offset"	"10Eh"
 					"verify"	"\xA0\x99"
 					"patch"		"\xA8\x9A"
+				}
+				"windows64"
+				{
+					// Compare detonation time with 1.0f instead of 0.5f; RIP-relative constant.
+					"offset" "0xBA"
+					"verify" "\x0F\x2F\x0D\x77\x93\x4E\x00"
+					"patch" "\x0F\x2F\x0D\x8F\x93\x4E\x00"
 				}
 			}
 			"CCSBot::RespondToGrenades::FlashTurnMax"
@@ -648,6 +824,13 @@
 					"verify"	"\x00\x00\x07\x43"
 					"patch"		"\x00\x00\x70\x42"
 				}
+				"windows64"
+				{
+					// RandomFloat maximum 135 to 60; RIP-relative constant.
+					"offset" "0xDC"
+					"verify" "\xF3\x0F\x10\x0D\xC4\x0E\x2B\x00"
+					"patch" "\xF3\x0F\x10\x0D\xD8\xA6\x2A\x00"
+				}
 			}
 			"CCSBot::RespondToGrenades::FlashTurnMin"
 			{
@@ -658,6 +841,13 @@
 					"offset"	"156h"
 					"verify"	"\x00\x00\xC8\x42"
 					"patch"		"\x00\x00\x70\x41"
+				}
+				"windows64"
+				{
+					// RandomFloat minimum 100 to 15; RIP-relative constant.
+					"offset" "0xF0"
+					"verify" "\xF3\x0F\x10\x05\x8C\x93\x4E\x00"
+					"patch" "\xF3\x0F\x10\x05\xC4\x08\x2B\x00"
 				}
 			}
 			"AttackState::OnUpdate::SniperNoScope"
@@ -673,6 +863,13 @@
 					"verify"	"\xEB\x4A"
 					"patch"		"\xEB\x53"
 				}
+				"windows64"
+				{
+					// Sniper close-range branch skips shared EquipPistol; shotgun branch retained.
+					"offset" "0x7FD"
+					"verify" "\xEB\x44"
+					"patch" "\xEB\x4C"
+				}
 			}
 			"PickupHostageState::OnEnter::NoCrouch"
 			{
@@ -685,6 +882,13 @@
 					"offset"	"Ch"
 					"verify"	"\xFF\x90\xB0\x08\x00\x00"
 					"patch"		"\x90\x90\x90\x90\x90\x90"
+				}
+				"windows64"
+				{
+					// Skip Crouch virtual call; preserve SetDisposition tail call.
+					"offset" "0xF"
+					"verify" "\xFF\x90\x38\x11\x00\x00"
+					"patch" "\x90\x90\x90\x90\x90\x90"
 				}
 			}
 			"MoveToState::OnUpdate::CloserPickup"
@@ -702,6 +906,13 @@
 					"verify"	"\xB4\xA3"
 					"patch"		"\xA0"
 				}
+				"windows64"
+				{
+					// Hostage use range squared 4900 to 2500; RIP-relative existing constant.
+					"offset" "0x313"
+					"verify" "\x0F\x2F\x35\xE6\xD8\x3F\x00"
+					"patch" "\x0F\x2F\x35\x2E\xE8\x29\x00"
+				}
 			}
 			"CCSBot::Blind::SkipWait"
 			{
@@ -712,6 +923,13 @@
 					"verify"	"\x8D\xBE\x38\x57\x00\x00"
 					"patch"		"\xE9\x8B\x00\x00\x00\x90"
 				}
+				"windows64"
+				{
+					// Skip mild-blind Wait timer Start; preserve BecomeAlert and CCSPlayer::Blind.
+					"offset" "0x7A"
+					"verify" "\xE8\xC1\x6F\xD9\xFF"
+					"patch" "\x90\x90\x90\x90\x90"
+				}
 			}
 			"CCSBot::FindMostDangerousThreat::AlwaysNotice"
 			{
@@ -721,6 +939,13 @@
 					"offset"	"2FBh"
 					"verify"	"\xFF\x75\xCC\x8B\xCB\x57\xE8\xDA\xF9\xFF\xFF\x84\xC0"
 					"patch"		"\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90"
+				}
+				"windows64"
+				{
+					// Remove IsNoticable rejection after the real visibility test.
+					"offset" "0x3A9"
+					"verify" "\x0F\x84\x21\x02\x00\x00"
+					"patch" "\x90\x90\x90\x90\x90\x90"
 				}
 			}
 		}

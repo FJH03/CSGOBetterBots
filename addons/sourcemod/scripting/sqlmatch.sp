@@ -15,14 +15,12 @@ float g_fDeathTime[MAXPLAYERS+1];      // When this player died this round
 int g_iKilledBy[MAXPLAYERS+1];         // Who killed this player this round
 bool g_bEnablePlugin;
 Handle g_hDatabase;
+bool g_bSQLite;
 
 public void OnPluginStart()
 {	
 	CheckGameMode();
 	
-	if (!g_bEnablePlugin)
-		return;
-		
 	ConnectDatabase();
 	
 	HookEventEx("round_start", OnRoundStart);
@@ -51,6 +49,17 @@ void ConnectDatabase()
 	if ((g_hDatabase = SQL_Connect("sql_matches", true, szBuffer, sizeof(szBuffer))) == null)
 	{
 		SetFailState("[SQLMatch] Database connection failed: %s", szBuffer);
+	}
+
+	SQL_GetDriverIdent(SQL_ReadDriver(g_hDatabase), szBuffer, sizeof(szBuffer));
+	g_bSQLite = StrEqual(szBuffer, "sqlite");
+	if (!g_bSQLite && !StrEqual(szBuffer, "mysql"))
+		SetFailState("[SQLMatch] Unsupported database driver: %s", szBuffer);
+
+	if (g_bSQLite)
+	{
+		CreateSQLiteTables();
+		return;
 	}
 
 	// Create scoretotal table
@@ -97,6 +106,25 @@ void ConnectDatabase()
 	}
 }
 
+void CreateSQLiteTables()
+{
+	ExecuteSchemaQuery("CREATE TABLE IF NOT EXISTS sql_matches_scoretotal (match_id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, team_0 INTEGER NOT NULL, team_1 INTEGER NOT NULL, team_2 INTEGER NOT NULL, team_2_name VARCHAR(128) NOT NULL, team_3 INTEGER NOT NULL, team_3_name VARCHAR(128) NOT NULL, map VARCHAR(128) NOT NULL);");
+	ExecuteSchemaQuery("CREATE TABLE IF NOT EXISTS sql_matches (match_id INTEGER NOT NULL, name VARCHAR(65) NOT NULL, team INTEGER NOT NULL, kills INTEGER NOT NULL, assists INTEGER NOT NULL, deaths INTEGER NOT NULL, `5k` INTEGER NOT NULL, `4k` INTEGER NOT NULL, `3k` INTEGER NOT NULL, damage INTEGER NOT NULL, kastrounds INTEGER NOT NULL);");
+	ExecuteSchemaQuery("CREATE INDEX IF NOT EXISTS idx_match_id ON sql_matches (match_id);");
+	ExecuteSchemaQuery("CREATE INDEX IF NOT EXISTS idx_match_name ON sql_matches (match_id, name);");
+	ExecuteSchemaQuery("CREATE INDEX IF NOT EXISTS idx_name ON sql_matches (name);");
+}
+
+void ExecuteSchemaQuery(const char[] szQuery)
+{
+	if (!SQL_FastQuery(g_hDatabase, szQuery))
+	{
+		char szError[1024];
+		SQL_GetError(g_hDatabase, szError, sizeof(szError));
+		SetFailState("[SQLMatch] Failed to create SQLite schema: %s", szError);
+	}
+}
+
 public void OnClientPostAdminCheck(int iClient)
 {
 	if (!g_bEnablePlugin)
@@ -111,6 +139,9 @@ public void OnClientPostAdminCheck(int iClient)
 
 public void OnRoundStart(Event hEvent, char[] szName, bool bDontBroadcast)
 {
+	if (!g_bEnablePlugin)
+		return;
+
 	for (int iClient = 1; iClient <= MaxClients; iClient++)
 	{
 		if (IsClientInGame(iClient))
@@ -200,11 +231,15 @@ public Action CS_OnTerminateRound(float& fDelay, CSRoundEndReason& eReason)
 
 public void OnWinPanelMatch(Event hEvent, char[] szName, bool bDontBroadcast)
 {
-	CreateTimer(0.1, Timer_Delay, _, TIMER_FLAG_NO_MAPCHANGE);
+	if (g_bEnablePlugin)
+		CreateTimer(0.1, Timer_Delay, _, TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public Action Timer_Delay(Handle hTimer)
 {
+	if (!g_bEnablePlugin)
+		return Plugin_Stop;
+
 	int iCTCount = GetPlayerTeamCount(CS_TEAM_CT);
 	int iTCount = GetPlayerTeamCount(CS_TEAM_T);
 
@@ -214,13 +249,11 @@ public Action Timer_Delay(Handle hTimer)
 		return Plugin_Stop;
 	}
 
-	Transaction hTransaction = SQL_CreateTransaction();
-
 	char szMap[128];
 	GetCurrentMap(szMap, sizeof(szMap));
 	GetMapDisplayName(szMap, szMap, sizeof(szMap));
 
-	char szBuffer[512];
+	char szBuffer[2048];
 	
 	char szCTName[128];
 	char szTName[128];
@@ -247,20 +280,26 @@ public Action Timer_Delay(Handle hTimer)
 	GetEntPropString(iTeamIndex_CT, Prop_Send, "m_szClanTeamname", szCTName, sizeof(szCTName));
 
 	// Escape team names and map name to prevent SQL injection
-	char szTNameEsc[256];
-	char szCTNameEsc[256];
-	char szMapEsc[256];
+	char szTNameEsc[257];
+	char szCTNameEsc[257];
+	char szMapEsc[257];
 	SQL_EscapeString(g_hDatabase, szTName, szTNameEsc, sizeof(szTNameEsc));
 	SQL_EscapeString(g_hDatabase, szCTName, szCTNameEsc, sizeof(szCTNameEsc));
 	SQL_EscapeString(g_hDatabase, szMap, szMapEsc, sizeof(szMapEsc));
 
-	Format(szBuffer, sizeof(szBuffer), "INSERT INTO sql_matches_scoretotal (team_0, team_1, team_2, team_2_name, team_3, team_3_name, map) VALUES (0, 0, 0, '%s', 0, '%s', '%s');", szTNameEsc, szCTNameEsc, szMapEsc);
-	SQL_AddQuery(hTransaction, szBuffer);
-
-	Format(szBuffer, sizeof(szBuffer), "UPDATE sql_matches_scoretotal SET team_2 = %i, team_3 = %i WHERE match_id = LAST_INSERT_ID();", CS_GetTeamScore(CS_TEAM_T), CS_GetTeamScore(CS_TEAM_CT));
+	Transaction hTransaction = SQL_CreateTransaction();
+	Format(szBuffer, sizeof(szBuffer), "INSERT INTO sql_matches_scoretotal (team_0, team_1, team_2, team_2_name, team_3, team_3_name, map) VALUES (0, 0, %i, '%s', %i, '%s', '%s');", CS_GetTeamScore(CS_TEAM_T), szTNameEsc, CS_GetTeamScore(CS_TEAM_CT), szCTNameEsc, szMapEsc);
 	SQL_AddQuery(hTransaction, szBuffer);
 
 	char szPlayerName[MAX_NAME_LENGTH];
+	char szPlayerNameEsc[MAX_NAME_LENGTH * 2 + 1];
+	char szMatchId[80];
+	// SQLite's last_insert_rowid() changes when inserting a player row. The
+	// transaction holds the write lock, so its newest score row stays stable.
+	if (g_bSQLite)
+		strcopy(szMatchId, sizeof(szMatchId), "(SELECT MAX(match_id) FROM sql_matches_scoretotal)");
+	else
+		strcopy(szMatchId, sizeof(szMatchId), "LAST_INSERT_ID()");
 
 	int iTeam;
 	int iKills;
@@ -299,11 +338,11 @@ public Action Timer_Delay(Handle hTimer)
 		iMatchStats_Damage_Total = GetEntProp(iEnt, Prop_Send, "m_iMatchStats_Damage_Total", _, iClient);
 		
 		Format(szPlayerName, MAX_NAME_LENGTH, "%N", iClient);
-		SQL_EscapeString(g_hDatabase, szPlayerName, szPlayerName, sizeof(szPlayerName));
+		SQL_EscapeString(g_hDatabase, szPlayerName, szPlayerNameEsc, sizeof(szPlayerNameEsc));
 
 		Format(szBuffer, sizeof(szBuffer),
-			"INSERT INTO sql_matches (match_id, team, name, kills, assists, deaths, `5k`, `4k`, `3k`, damage, kastrounds) VALUES (LAST_INSERT_ID(), %i, '%s', %i, %i, %i, %i, %i, %i, %i, %i);",
-			iTeam, szPlayerName, iKills, iAssists, iPlayerDeaths, iMatchStats_5k_Total, iMatchStats_4k_Total, iMatchStats_3k_Total, iMatchStats_Damage_Total, g_iKASTRounds[iClient]);
+			"INSERT INTO sql_matches (match_id, team, name, kills, assists, deaths, `5k`, `4k`, `3k`, damage, kastrounds) VALUES (%s, %i, '%s', %i, %i, %i, %i, %i, %i, %i, %i);",
+			szMatchId, iTeam, szPlayerNameEsc, iKills, iAssists, iPlayerDeaths, iMatchStats_5k_Total, iMatchStats_4k_Total, iMatchStats_3k_Total, iMatchStats_Damage_Total, g_iKASTRounds[iClient]);
 		SQL_AddQuery(hTransaction, szBuffer);
 	}
 

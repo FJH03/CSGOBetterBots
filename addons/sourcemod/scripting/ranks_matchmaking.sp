@@ -5,13 +5,15 @@
 #include <clientprefs>
 
 #undef REQUIRE_PLUGIN
-#include <kento_rankme/rankme>
 #include <zr_rank>
 #include <hlstatsx_api>
 #define REQUIRE_PLUGIN
 
 #pragma newdecls required
 #pragma semicolon 1
+
+native int RankMe_GetPoints(int client);
+native void RankMe_GetStats(int client, int[] stats);
 
 int rank[MAXPLAYERS+1] = {0, ...};
 int oldrank[MAXPLAYERS+1] = {0, ...};
@@ -32,8 +34,6 @@ bool g_zrank;
 bool g_kentorankme;
 bool g_hlstatsx;
 
-char RankStrings[52][256];
-
 public Plugin myinfo = 
 {
 	name = "[CS:GO] Matchmaking Ranks by Points",
@@ -45,7 +45,6 @@ public Plugin myinfo =
 
 public void OnPluginStart()
 {
-	RegConsoleCmd("sm_mm", Menu_Points);
 	HookEvent("announce_phase_end", Event_AnnouncePhaseEnd);
 	HookEventEx("cs_win_panel_match", cs_win_panel_match);
 	HookEvent("player_disconnect", Event_Disconnect, EventHookMode_Pre);
@@ -108,15 +107,14 @@ public void OnPluginStart()
 	g_CVAR_RanksPoints[49] = CreateConVar("ranks_matchmaking_point_smfc", "7450", "Number of Points to reach Supreme Master First Class", _, true, 0.0, false);
 	g_CVAR_RanksPoints[50] = CreateConVar("ranks_matchmaking_point_ge", "7600", "Number of Points to reach Global Elite", _, true, 0.0, false);
 	
-	LoadTranslations("ranks_matchmaking.phrases");
 	AutoExecConfig(true, "ranks_matchmaking");
 }
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
 	MarkNativeAsOptional("ZR_Rank_GetPoints");
-	MarkNativeAsOptional("RankMe_OnPlayerLoaded");
 	MarkNativeAsOptional("RankMe_GetPoints");
+	MarkNativeAsOptional("RankMe_GetStats");
 	return APLRes_Success;
 }
 
@@ -165,64 +163,6 @@ public void OnMapStart()
 		SetFailState("Unable to find cs_player_manager entity");
 	
 	SDKHook(iIndex, SDKHook_ThinkPost, Hook_OnThinkPost);
-	
-	GetRanksNames();
-}
-
-public void GetRanksNames()
-{
-	FormatEx(RankStrings[0], sizeof(RankStrings[]), "%t", "Unranked");
-	FormatEx(RankStrings[1], sizeof(RankStrings[]), "%t", "Lab Rat I");
-	FormatEx(RankStrings[2], sizeof(RankStrings[]), "%t", "Lab Rat II");
-	FormatEx(RankStrings[3], sizeof(RankStrings[]), "%t", "Sprinting Hare I");
-	FormatEx(RankStrings[4], sizeof(RankStrings[]), "%t", "Sprinting Hare II");
-	FormatEx(RankStrings[5], sizeof(RankStrings[]), "%t", "Wild Scout I");
-	FormatEx(RankStrings[6], sizeof(RankStrings[]), "%t", "Wild Scout II");
-	FormatEx(RankStrings[7], sizeof(RankStrings[]), "%t", "Wild Scout Elite");
-	FormatEx(RankStrings[8], sizeof(RankStrings[]), "%t", "Hunter Fox I");
-	FormatEx(RankStrings[9], sizeof(RankStrings[]), "%t", "Hunter Fox II");
-	FormatEx(RankStrings[10], sizeof(RankStrings[]), "%t", "Hunter Fox III");
-	FormatEx(RankStrings[11], sizeof(RankStrings[]), "%t", "Hunter Fox Elite");
-	FormatEx(RankStrings[12], sizeof(RankStrings[]), "%t", "Timber Wolf");
-	FormatEx(RankStrings[13], sizeof(RankStrings[]), "%t", "Ember Wolf");
-	FormatEx(RankStrings[14], sizeof(RankStrings[]), "%t", "Wildfire Wolf");
-	FormatEx(RankStrings[15], sizeof(RankStrings[]), "%t", "The Howling Alpha");
-	FormatEx(RankStrings[16], sizeof(RankStrings[]), "%t", "Wingman Silver I");
-	FormatEx(RankStrings[17], sizeof(RankStrings[]), "%t", "Wingman Silver II");
-	FormatEx(RankStrings[18], sizeof(RankStrings[]), "%t", "Wingman Silver III");
-	FormatEx(RankStrings[19], sizeof(RankStrings[]), "%t", "Wingman Silver IV");
-	FormatEx(RankStrings[20], sizeof(RankStrings[]), "%t", "Wingman Silver Elite");
-	FormatEx(RankStrings[21], sizeof(RankStrings[]), "%t", "Wingman Silver Elite Master");
-	FormatEx(RankStrings[22], sizeof(RankStrings[]), "%t", "Wingman Gold Nova I");
-	FormatEx(RankStrings[23], sizeof(RankStrings[]), "%t", "Wingman Gold Nova II");
-	FormatEx(RankStrings[24], sizeof(RankStrings[]), "%t", "Wingman Gold Nova III");
-	FormatEx(RankStrings[25], sizeof(RankStrings[]), "%t", "Wingman Gold Nova Master");
-	FormatEx(RankStrings[26], sizeof(RankStrings[]), "%t", "Wingman Master Guardian I");
-	FormatEx(RankStrings[27], sizeof(RankStrings[]), "%t", "Wingman Master Guardian II");
-	FormatEx(RankStrings[28], sizeof(RankStrings[]), "%t", "Wingman Master Guardian Elite");
-	FormatEx(RankStrings[29], sizeof(RankStrings[]), "%t", "Wingman Distinguished Master Guardian");
-	FormatEx(RankStrings[30], sizeof(RankStrings[]), "%t", "Wingman Legendary Eagle");
-	FormatEx(RankStrings[31], sizeof(RankStrings[]), "%t", "Wingman Legendary Eagle Master");
-	FormatEx(RankStrings[32], sizeof(RankStrings[]), "%t", "Wingman Supreme First Master Class");
-	FormatEx(RankStrings[33], sizeof(RankStrings[]), "%t", "Wingman Global Elite");
-	FormatEx(RankStrings[34], sizeof(RankStrings[]), "%t", "Silver I");
-	FormatEx(RankStrings[35], sizeof(RankStrings[]), "%t", "Silver II");
-	FormatEx(RankStrings[36], sizeof(RankStrings[]), "%t", "Silver III");
-	FormatEx(RankStrings[37], sizeof(RankStrings[]), "%t", "Silver IV");
-	FormatEx(RankStrings[38], sizeof(RankStrings[]), "%t", "Silver Elite");
-	FormatEx(RankStrings[39], sizeof(RankStrings[]), "%t", "Silver Elite Master");
-	FormatEx(RankStrings[40], sizeof(RankStrings[]), "%t", "Gold Nova I");
-	FormatEx(RankStrings[41], sizeof(RankStrings[]), "%t", "Gold Nova II");
-	FormatEx(RankStrings[42], sizeof(RankStrings[]), "%t", "Gold Nova III");
-	FormatEx(RankStrings[43], sizeof(RankStrings[]), "%t", "Gold Nova Master");
-	FormatEx(RankStrings[44], sizeof(RankStrings[]), "%t", "Master Guardian I");
-	FormatEx(RankStrings[45], sizeof(RankStrings[]), "%t", "Master Guardian II");
-	FormatEx(RankStrings[46], sizeof(RankStrings[]), "%t", "Master Guardian Elite");
-	FormatEx(RankStrings[47], sizeof(RankStrings[]), "%t", "Distinguished Master Guardian");
-	FormatEx(RankStrings[48], sizeof(RankStrings[]), "%t", "Legendary Eagle");
-	FormatEx(RankStrings[49], sizeof(RankStrings[]), "%t", "Legendary Eagle Master");
-	FormatEx(RankStrings[50], sizeof(RankStrings[]), "%t", "Supreme First Master Class");
-	FormatEx(RankStrings[51], sizeof(RankStrings[]), "%t", "Global Elite");
 }
 
 public Action RankMe_OnPlayerLoaded(int client)
@@ -428,7 +368,8 @@ public void RankUpdate(int client, int old_rank, int new_rank)
 	
 	int stats_return[35];
 	
-	RankMe_GetStats(client, stats_return);
+	if (GetFeatureStatus(FeatureType_Native, "RankMe_GetStats") == FeatureStatus_Available)
+		RankMe_GetStats(client, stats_return);
 	
 	rank_update.SetInt("account_id", GetSteamAccountID(client)); // Defindex оружия
 	rank_update.SetInt("rank_old", old_rank); // Skin ID оружия (344 - Dragon Lore)
@@ -452,44 +393,6 @@ public void Hook_OnThinkPost(int iEnt)
 			iRank[i] = rank[i];
 			SetEntDataArray(iEnt, iRankOffset, iRank, MaxClients+1);
 		}
-	}
-}
-
-public Action Menu_Points(int client, int args)
-{
-	Menu menu = new Menu(Panel_Handler);
-	
-	char buffer[256];
-	
-	Format(buffer, sizeof(buffer), "%t", "Rank Menu Title");
-	menu.SetTitle(buffer);
-	
-	Format(buffer, sizeof(buffer), "%t", "Less Than X Points", RankStrings[0], (RankPoints[0] - 1));
-	menu.AddItem("1", buffer);
-	
-	char S_i[2];
-	for(int i = 1; i < 17; i++)
-	{
-		IntToString(i, S_i, sizeof(S_i));
-		Format(buffer, sizeof(buffer), "%t", "Between X and Y", RankStrings[i], RankPoints[i - 1], (RankPoints[i + 1] - 1));
-		menu.AddItem(S_i, buffer);
-	}
-	Format(buffer, sizeof(buffer), "%t", "More Than X Points", RankStrings[18], (RankPoints[17] - 1));
-	menu.AddItem("17", buffer);
-	
-	menu.ExitButton = true;
-	menu.Display(client, 20);
-}
-
-public int Panel_Handler(Menu menu, MenuAction action, int client, int choice)
-{
-	if(action == MenuAction_Select)
-	{
-		
-	}
-	else if (action == MenuAction_End)
-	{
-		delete menu;
 	}
 }
 

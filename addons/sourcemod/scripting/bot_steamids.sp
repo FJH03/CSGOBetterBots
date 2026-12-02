@@ -4,29 +4,16 @@
 #include <sdktools>
 #include <smlib>
 #include <SteamIDConverter>
-#include <ripext>
+#pragma dynamic 262144
 
-#define PLAYER_INFO_LEN 344
 #define MAX_COMMUNITYID_LENGTH 18
 
-enum
-{
-	PlayerInfo_Version = 0,             // int64
-	PlayerInfo_XUID = 8,               // int64
-	PlayerInfo_Name = 16,              // char[128]
-	PlayerInfo_UserID = 144,           // int
-	PlayerInfo_SteamID = 148,          // char[33]
-	PlayerInfo_AccountID = 184,        // int
-	PlayerInfo_FriendsName = 188,      // char[128]
-	PlayerInfo_IsFakePlayer = 316,     // bool
-	PlayerInfo_IsHLTV = 317,           // bool
-	PlayerInfo_CustomFile1 = 320,      // int
-	PlayerInfo_CustomFile2 = 324,      // int
-	PlayerInfo_CustomFile3 = 328,      // int
-	PlayerInfo_CustomFile4 = 332,      // int
-	PlayerInfo_FilesDownloaded = 336   // char
-};
+// CS:GO player_info_t in the userinfo string table.
+#define PLAYER_INFO_LENGTH 344
+#define PLAYER_INFO_USER_ID 144
+#define PLAYER_INFO_FAKE_PLAYER 316
 
+bool g_bBotIdentityHidden[MAXPLAYERS+1];
 int g_iAccountID[MAXPLAYERS+1];
 char g_szSteamID64[MAXPLAYERS+1][MAX_COMMUNITYID_LENGTH]; 
 StringMap g_smBotSteamIDs;
@@ -58,6 +45,17 @@ public APLRes AskPluginLoad2(Handle plugin, bool late, char[] error, int errMax)
 public void OnMapStart()
 {
 	LoadBotInfo();
+	for (int client = 1; client <= MaxClients; client++)
+		HideBotIdentity(client);
+}
+
+public void OnPluginEnd()
+{
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (g_bBotIdentityHidden[client] && IsValidClient(client) && IsFakeClient(client))
+			SetPlayerInfoBotFlag(client, true);
+	}
 }
 
 void LoadBotInfo()
@@ -74,32 +72,42 @@ void LoadBotInfo()
 	char szPath[PLATFORM_MAX_PATH];
 	BuildPath(Path_SM, szPath, sizeof(szPath), "data/bot_info.json");
 	
-	if (!FileExists(szPath))
+	int length = FileSize(szPath);
+	File file = OpenFile(szPath, "rb");
+	if (file == null || length <= 0)
 	{
-		LogError("Configuration file %s is not found.", szPath);
-		return;
+		delete file;
+		SetFailState("Cannot read bot database %s (%d bytes)", szPath, length);
 	}
-	
-	JSONObject jData = JSONObject.FromFile(szPath);
-	if (jData == null)
+	char[] json = new char[length + 1];
+	int bytes = file.ReadString(json, length + 1, length);
+	delete file;
+	if (bytes != length)
+		SetFailState("Incomplete bot database %s", szPath);
+	json[length] = 0;
+
+	char error[256];
+	Database db = SQLite_UseDatabase(":memory:", error, sizeof(error));
+	if (db == null)
+		SetFailState("Cannot initialize SQLite: %s", error);
+	DBStatement rows = SQL_PrepareQuery(db,
+		"SELECT key, json_extract(value, '$.steamid'), json_extract(value, '$.crosshair_code') FROM json_each(?) WHERE type = 'object'",
+		error, sizeof(error));
+	if (rows == null)
+		SetFailState("Cannot prepare bot database reader: %s", error);
+	rows.BindString(0, json, false);
+	if (!SQL_Execute(rows))
 	{
-		LogError("Failed to parse JSON file: %s", szPath);
-		return;
+		SQL_GetError(rows, error, sizeof(error));
+		SetFailState("Invalid bot database %s: %s", szPath, error);
 	}
 
-	JSONObjectKeys keys = jData.Keys();
-	char szKey[MAX_NAME_LENGTH];
-	while (keys.ReadKey(szKey, sizeof(szKey)))
+	while (SQL_FetchRow(rows))
 	{
-		JSONObject jInfo = view_as<JSONObject>(jData.Get(szKey));
-		if (jInfo == null)
-			continue;
-
-		int iSteamID = jInfo.GetInt("steamid");
-
-		char szCrosshair[35];
-		jInfo.GetString("crosshair_code", szCrosshair, sizeof(szCrosshair));
-		delete jInfo;
+		char szKey[MAX_NAME_LENGTH], szCrosshair[35];
+		SQL_FetchString(rows, 0, szKey, sizeof(szKey));
+		int iSteamID = SQL_FetchInt(rows, 1);
+		SQL_FetchString(rows, 2, szCrosshair, sizeof(szCrosshair));
 
 		char szKeyLower[MAX_NAME_LENGTH];
 		strcopy(szKeyLower, sizeof(szKeyLower), szKey);
@@ -112,9 +120,8 @@ void LoadBotInfo()
 		g_smBotCrosshairs.SetString(szKeyLower, szCrosshair, false);
 	}
 
-	delete keys;
-
-	delete jData;
+	delete rows;
+	delete db;
 }
 
 public int Native_GetBotAccountID(Handle plugins, int numParams)
@@ -191,63 +198,86 @@ public int Native_IsNameInBotDatabase(Handle plugins, int numParams)
 	return g_smBotSteamIDs.GetValue(szNameLower, iDummy);
 }
 
+public void OnClientPutInServer(int client)
+{
+	if (IsFakeClient(client) && !IsClientSourceTV(client))
+		RequestFrame(HideBotIdentityNextFrame, GetClientSerial(client));
+}
+
+void HideBotIdentityNextFrame(int serial)
+{
+	HideBotIdentity(GetClientFromSerial(serial));
+}
+
+void HideBotIdentity(int client)
+{
+	if (IsValidClient(client) && IsFakeClient(client) && SetPlayerInfoBotFlag(client, false))
+		g_bBotIdentityHidden[client] = true;
+}
+
+bool SetPlayerInfoBotFlag(int client, bool fakePlayer)
+{
+	int table = FindStringTable("userinfo");
+	int entry = client - 1;
+	if (table == INVALID_STRING_TABLE || entry >= GetStringTableNumStrings(table))
+		return false;
+
+	if (GetStringTableDataLength(table, entry) != PLAYER_INFO_LENGTH)
+		return false;
+
+	char info[PLAYER_INFO_LENGTH];
+	if (GetStringTableData(table, entry, info, sizeof(info)) != sizeof(info))
+		return false;
+
+	// The first eight bytes contain CDLL_PLAYER_INFO_S_VERSION_CURRENT in network order.
+	for (int i = 0; i < 6; i++)
+	{
+		if ((info[i] & 0xFF) != 0xFF)
+			return false;
+	}
+	if ((info[6] & 0xFF) != 0xF0 || info[7] != 0x02)
+		return false;
+
+	int userID;
+	for (int i = 0; i < 4; i++)
+		userID = (userID << 8) | (info[PLAYER_INFO_USER_ID + i] & 0xFF);
+	if (userID != GetClientUserId(client))
+		return false;
+
+	int flag = fakePlayer ? 1 : 0;
+	if (info[PLAYER_INFO_FAKE_PLAYER] == flag)
+		return false;
+
+	info[PLAYER_INFO_FAKE_PLAYER] = flag;
+	bool wasLocked = LockStringTables(false);
+	SetStringTableData(table, entry, info, sizeof(info));
+	LockStringTables(wasLocked);
+	return true;
+}
+
 public void OnClientSettingsChanged(int client)
 {
-	if (IsValidClient(client) && IsFakeClient(client))
-	{
-		int iTableIdx = FindStringTable("userinfo");
+	if (!IsValidClient(client) || !IsFakeClient(client))
+		return;
 
-		if (iTableIdx == INVALID_STRING_TABLE)
-			return;
+	if (SetPlayerInfoBotFlag(client, false))
+		g_bBotIdentityHidden[client] = true;
 
-		char szUserInfo[PLAYER_INFO_LEN];
+	int iAccountID;
+	char szBotName[MAX_NAME_LENGTH];
+	GetClientName(client, szBotName, sizeof(szBotName));
+	if (!GetAccountID(szBotName, iAccountID))
+		iAccountID = Math_GetRandomInt(3, 2147483647);
 
-		if (!GetStringTableData(iTableIdx, client - 1, szUserInfo, PLAYER_INFO_LEN))
-			return;
-
-		int iAccountID;
-
-		char szBotName[MAX_NAME_LENGTH];
-		GetClientName(client, szBotName, sizeof(szBotName));
-
-		if (!GetAccountID(szBotName, iAccountID))
-			iAccountID = Math_GetRandomInt(3, 2147483647);
-
-		int iSteamIdHigh = 16781313;
-
-		szUserInfo[PlayerInfo_XUID] = iSteamIdHigh;
-		szUserInfo[PlayerInfo_XUID + 1] = iSteamIdHigh >> 8;
-		szUserInfo[PlayerInfo_XUID + 2] = iSteamIdHigh >> 16;
-		szUserInfo[PlayerInfo_XUID + 3] = iSteamIdHigh >> 24;
-
-		szUserInfo[PlayerInfo_XUID + 7] = iAccountID;
-		szUserInfo[PlayerInfo_XUID + 6] = iAccountID >> 8;
-		szUserInfo[PlayerInfo_XUID + 5] = iAccountID >> 16;
-		szUserInfo[PlayerInfo_XUID + 4] = iAccountID >> 24;
-
-		char szSteamID3[32], szSteamID32[32];
-		Format(szSteamID3, sizeof(szSteamID3), "[U:1:%i]", iAccountID);
-		SteamIDConverter(szSteamID3, szSteamID32, sizeof(szSteamID32), STEAM32);
-		Format(szUserInfo[PlayerInfo_SteamID], 32, szSteamID32);
-		SteamIDConverter(szSteamID3, g_szSteamID64[client], MAX_COMMUNITYID_LENGTH, STEAM64);
-
-		szUserInfo[PlayerInfo_AccountID] = iAccountID;
-		szUserInfo[PlayerInfo_AccountID + 1] = iAccountID >> 8;
-		szUserInfo[PlayerInfo_AccountID + 2] = iAccountID >> 16;
-		szUserInfo[PlayerInfo_AccountID + 3] = iAccountID >> 24;
-
-		szUserInfo[PlayerInfo_IsFakePlayer] = 0;
-
-		bool lockTable = LockStringTables(false);
-		SetStringTableData(iTableIdx, client - 1, szUserInfo, PLAYER_INFO_LEN);
-		LockStringTables(lockTable);
-
-		g_iAccountID[client] = iAccountID;
-	}
+	char szSteamID3[32];
+	Format(szSteamID3, sizeof(szSteamID3), "[U:1:%i]", iAccountID);
+	SteamIDConverter(szSteamID3, g_szSteamID64[client], MAX_COMMUNITYID_LENGTH, STEAM64);
+	g_iAccountID[client] = iAccountID;
 }
 
 public void OnClientDisconnect(int client)
 {
+	g_bBotIdentityHidden[client] = false;
 	g_iAccountID[client] = 0;
 	g_szSteamID64[client][0] = '\0';
 }

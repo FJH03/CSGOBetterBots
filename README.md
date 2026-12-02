@@ -37,11 +37,8 @@ I edited the following plugins.
 # Dependencies
 If you are going to use this you will need to download the following:
 - **[SourceMod Dev](https://www.sourcemod.net/downloads.php?branch=dev)**
-- [RankMe Kento Edition](https://forums.alliedmods.net/showthread.php?p=2467665)
-- [eItems](https://github.com/ESK0/eItems)
 - [SMLib](https://github.com/bcserv/smlib/tree/transitional_syntax)
 - [SourcePawn NavMesh](https://github.com/KitRifty/sourcepawn-navmesh)
-- [PTaH](https://ptah.zizt.ru/)
 - [SteamIDConverter](https://forums.alliedmods.net/showthread.php?t=333459)
 - [modelch](https://github.com/SAZONISCHE/modelch)
 - [SourceScramble](https://github.com/nosoop/SMExt-SourceScramble/releases)

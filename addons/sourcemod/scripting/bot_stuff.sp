@@ -4,12 +4,11 @@
 #include <sdkhooks>
 #include <sdktools>
 #include <cstrike>
-#include <eItems>
+#include <bot_weapon_slots>
 #include <smlib>
 #include <navmesh>
 #include <dhooks>
 #include <botmimic>
-#include <PTaH>
 #include <bot_steamids>
 
 enum
@@ -60,6 +59,13 @@ enum
 char g_szCrosshairCode[MAXPLAYERS+1][35], g_szPreviousBuy[MAXPLAYERS+1][128];
 bool g_bIsBombScenario, g_bIsHostageScenario, g_bFreezetimeEnd, g_bBombPlanted, g_bHalftimeSwitch, g_bIsCompetitive;
 bool g_bForceT, g_bForceCT;
+StringMap g_RosterClanTags;
+StringMap g_BotClanTags;
+int g_iRosterClanTagBatch;
+bool g_bBotClanTagUpdateQueued;
+#define CLAN_TAG_LENGTH 16
+char g_szRosterBotClanTag[MAXPLAYERS+1][CLAN_TAG_LENGTH];
+char g_szAppliedBotClanTag[MAXPLAYERS+1][CLAN_TAG_LENGTH];
 bool g_bUseCZ75[MAXPLAYERS+1], g_bUseUSP[MAXPLAYERS+1], g_bUseM4A1S[MAXPLAYERS+1], g_bDontSwitch[MAXPLAYERS+1], g_bDropWeapon[MAXPLAYERS+1], g_bHasGottenDrop[MAXPLAYERS+1], g_bCheapDrop[MAXPLAYERS+1], g_bBuyingCheapDrop[MAXPLAYERS+1];
 bool g_bIsProBot[MAXPLAYERS+1], g_bThrowGrenade[MAXPLAYERS+1], g_bUncrouch[MAXPLAYERS+1];
 int g_iProfileRank[MAXPLAYERS+1], g_iPlayerColor[MAXPLAYERS+1], g_iTarget[MAXPLAYERS+1], g_iPrevTarget[MAXPLAYERS+1], g_iDoingSmokeNum[MAXPLAYERS+1], g_iActiveWeapon[MAXPLAYERS+1];
@@ -93,7 +99,7 @@ int g_iIncomingDropDonor[MAXPLAYERS+1], g_iCheapBoughtRef[MAXPLAYERS+1];
 float g_fOriginalDropDeadline[MAXPLAYERS+1];
 int g_iAWPIntentRef[MAXPLAYERS+1];
 bool g_bAWPPrefInjected[MAXPLAYERS+1];
-int g_iSavedWeaponPrefs[MAXPLAYERS+1][9];
+int g_iSavedWeaponPrefs[MAXPLAYERS+1][16], g_iSavedPrefCount[MAXPLAYERS+1];
 int g_iBombEscapeDecision[MAXPLAYERS+1]; // 0=objective, 1=escaping, 2=holding safely
 float g_fEscapeNextCheck[MAXPLAYERS+1], g_fEscapeNextOrder[MAXPLAYERS+1];
 float g_fEscapeProgressTime[MAXPLAYERS+1], g_fEscapeProgressPos[MAXPLAYERS+1][3];
@@ -133,7 +139,8 @@ float g_fCarrierNotPlantingSince = 0.0;
 bool g_bRescueGuardDuty[MAXPLAYERS+1];
 float g_fLoneTZoneCooldown = 0.0;
 int g_iEarliestPlantOffset;
-int g_iMustRunTimerOffset;
+int g_iRunDuration, g_iRunTimestamp;
+int g_iPrefList, g_iPrefCount, g_iAccelNormal, g_iAccelAttacking, g_iReactionTime, g_iAggression;
 int g_iLooseBombOffset;
 float g_fTSpawnCentroid[3], g_fCTSpawnCentroid[3];
 bool g_bSpawnsValid = false;
@@ -395,7 +402,7 @@ stock int GetWeaponDefAliased(int iWeapon)
 void SyncNativeWeaponPreference(int client, bool canonicalOnly = false, bool force = false)
 {
     if (!IsValidClient(client) || !IsFakeClient(client)) return;
-    Address profile = view_as<Address>(GetEntData(client, g_iBotProfileOffset));
+    Address profile = LoadAddressFromAddress(GetEntityAddress(client) + g_iBotProfileOffset);
     if (profile == Address_Null) return;
     int actual = 0, source = 0;
     if (!canonicalOnly && IsPlayerAlive(client))
@@ -409,11 +416,11 @@ void SyncNativeWeaponPreference(int client, bool canonicalOnly = false, bool for
     }
     if (!canonicalOnly && !force && g_pNativePrefProfile[client] == profile
         && g_iNativePrefWeaponDef[client] == actual) return;
-    int count = LoadFromAddress(profile + view_as<Address>(0x40), NumberType_Int32);
+    int count = LoadFromAddress(profile + g_iPrefCount, NumberType_Int32);
     if (count < 0 || count > 16) return;
     for (int i = 0; i < count; i++)
     {
-        Address slot = profile + view_as<Address>(0x20 + i * 2);
+        Address slot = profile + g_iPrefList + i * 2;
         int value = LoadFromAddress(slot, NumberType_Int16);
         int canonical = value;
         if (value > 0 && value < sizeof(g_iCS2SrcDefMap) && g_iCS2SrcDefMap[value])
@@ -432,6 +439,11 @@ public void OnPluginEnd()
         if (!IsValidClient(client) || !IsFakeClient(client)) continue;
         RestoreWeaponPreference(client);
         SyncNativeWeaponPreference(client, true);
+
+        char tag[CLAN_TAG_LENGTH];
+        if (g_szAppliedBotClanTag[client][0] && CS_GetClientClanTag(client, tag, sizeof(tag))
+            && StrEqual(tag, g_szAppliedBotClanTag[client]))
+            CS_SetClientClanTag(client, "");
     }
 }
 
@@ -477,9 +489,13 @@ public void OnPluginStart()
     LoadSDK();
     LoadDetours();
     
+    g_RosterClanTags = new StringMap();
+    g_BotClanTags = new StringMap();
+    RegServerCmd("betterbots_roster_clantags", Command_RosterClanTags, "", FCVAR_HIDDEN);
     RegConsoleCmd("team", Command_Team);
     RegConsoleCmd("sm_botdebug", Command_BotDebug);
     RegConsoleCmd("sm_validate_bots", Command_ValidateBots);
+    QueueBotClanTagUpdate();
 }
 
 public Action Command_Team(int iClient, int iArgs)
@@ -490,7 +506,7 @@ public Action Command_Team(int iClient, int iArgs)
         return Plugin_Handled;
     }
 
-    char szTeam[32], szSide[8], szPath[PLATFORM_MAX_PATH];
+    char szTeam[64], szSide[8], szPath[PLATFORM_MAX_PATH];
     GetCmdArg(1, szTeam, sizeof(szTeam));
     GetCmdArg(2, szSide, sizeof(szSide));
 
@@ -525,9 +541,20 @@ public Action Command_Team(int iClient, int iArgs)
     char szPlayers[256], szLogo[64];
     hKv.GetString("players", szPlayers, sizeof(szPlayers));
     hKv.GetString("logo", szLogo, sizeof(szLogo), "");
+    hKv.GetSectionName(szTeam, sizeof(szTeam));
     delete hKv;
 
+    int iTeam = strcmp(szSide, "ct", false) == 0 ? CS_TEAM_CT : CS_TEAM_T;
+    DataPack roster = new DataPack();
+    roster.WriteCell(iTeam);
+    roster.WriteString(szTeam);
+    char szBatch[12];
+    IntToString(++g_iRosterClanTagBatch, szBatch, sizeof(szBatch));
+    g_RosterClanTags.SetValue(szBatch, roster);
+
+    // Keep the snapshot and assignment around this batch on the same command buffer.
     ServerCommand("bot_kick %s all", szSide);
+    ServerCommand("betterbots_roster_clantags %s begin", szBatch);
 
     char szPlayerNames[5][MAX_NAME_LENGTH];
     int iCount = ExplodeString(szPlayers, ",", szPlayerNames, sizeof(szPlayerNames), sizeof(szPlayerNames[]));
@@ -541,13 +568,172 @@ public Action Command_Team(int iClient, int iArgs)
         }
     }
 
+    ServerCommand("betterbots_roster_clantags %s apply", szBatch);
+
     if (szLogo[0] != '\0')
     {
-        int iLogoSlot = strcmp(szSide, "ct", false) == 0 ? 1 : 2;
+        int iLogoSlot = iTeam == CS_TEAM_CT ? 1 : 2;
         ServerCommand("mp_teamlogo_%d %s", iLogoSlot, szLogo);
     }
 
     return Plugin_Handled;
+}
+
+public Action Command_RosterClanTags(int args)
+{
+    if (args != 2)
+        return Plugin_Handled;
+
+    char szBatch[12], szPhase[6];
+    GetCmdArg(1, szBatch, sizeof(szBatch));
+    GetCmdArg(2, szPhase, sizeof(szPhase));
+    DataPack roster;
+    if (!g_RosterClanTags.GetValue(szBatch, roster))
+        return Plugin_Handled;
+
+    if (StrEqual(szPhase, "begin"))
+    {
+        for (int i = 1; i <= MaxClients; i++)
+            roster.WriteCell(IsClientConnected(i) ? GetClientUserId(i) : 0);
+        return Plugin_Handled;
+    }
+
+    if (!StrEqual(szPhase, "apply"))
+        return Plugin_Handled;
+
+    g_RosterClanTags.Remove(szBatch);
+    roster.Reset();
+    int iTeam = roster.ReadCell();
+    char szTag[64];
+    roster.ReadString(szTag, sizeof(szTag));
+    LimitClanTag(szTag);
+    for (int i = 1; i <= MaxClients && roster.IsReadable(); i++)
+    {
+        int iPreviousUserId = roster.ReadCell();
+        if (IsClientInGame(i) && IsFakeClient(i) && GetClientTeam(i) == iTeam && GetClientUserId(i) != iPreviousUserId)
+        {
+            g_szAppliedBotClanTag[i][0] = '\0';
+            strcopy(g_szRosterBotClanTag[i], sizeof(g_szRosterBotClanTag[]), szTag);
+            CS_SetClientClanTag(i, szTag);
+        }
+    }
+    delete roster;
+    return Plugin_Handled;
+}
+
+void LimitClanTag(char[] tag)
+{
+    int limit = CLAN_TAG_LENGTH - 1;
+    if (strlen(tag) > limit)
+    {
+        // The native copies bytes, so cut on a UTF-8 character boundary.
+        while ((tag[limit] & 0xC0) == 0x80)
+            limit--;
+        tag[limit] = '\0';
+    }
+}
+
+void LoadBotClanTags()
+{
+    g_BotClanTags.Clear();
+
+    char path[PLATFORM_MAX_PATH];
+    BuildPath(Path_SM, path, sizeof(path), "configs/bot_rosters.txt");
+    KeyValues rosters = new KeyValues("Teams");
+    if (rosters.ImportFromFile(path) && rosters.GotoFirstSubKey())
+    {
+        do
+        {
+            char team[64], players[256], names[5][MAX_NAME_LENGTH];
+            rosters.GetSectionName(team, sizeof(team));
+            rosters.GetString("players", players, sizeof(players));
+            int count = ExplodeString(players, ",", names, sizeof(names), sizeof(names[]));
+            for (int i = 0; i < count; i++)
+            {
+                TrimString(names[i]);
+                if (!names[i][0])
+                    continue;
+
+                char previous[64];
+                if (!g_BotClanTags.GetString(names[i], previous, sizeof(previous)))
+                    g_BotClanTags.SetString(names[i], team);
+                else if (!StrEqual(previous, team))
+                    g_BotClanTags.SetString(names[i], "");
+            }
+        }
+        while (rosters.GotoNextKey());
+    }
+    delete rosters;
+}
+
+void GetBotClanTag(int client, const char[] prefix, char[] tag, int size)
+{
+    tag[0] = '\0';
+    char name[MAX_NAME_LENGTH];
+    GetClientName(client, name, sizeof(name));
+    int prefixLength = strlen(prefix);
+    if (prefixLength > 0 && strncmp(name, prefix, prefixLength) == 0 && name[prefixLength] == ' ')
+        g_BotClanTags.GetString(name[prefixLength + 1], tag, size);
+    else
+        g_BotClanTags.GetString(name, tag, size);
+}
+
+public void OnClientSettingsChanged(int client)
+{
+    if (IsClientInGame(client) && IsFakeClient(client))
+        QueueBotClanTagUpdate();
+}
+
+void QueueBotClanTagUpdate()
+{
+    if (g_bBotClanTagUpdateQueued)
+        return;
+
+    g_bBotClanTagUpdateQueued = true;
+    RequestFrame(UpdateBotClanTags);
+}
+
+void UpdateBotClanTags()
+{
+    g_bBotClanTagUpdateQueued = false;
+
+    ConVar prefix = FindConVar("bot_prefix");
+    char prefixValue[MAX_NAME_LENGTH];
+    if (prefix != null)
+        prefix.GetString(prefixValue, sizeof(prefixValue));
+
+    for (int client = 1; client <= MaxClients; client++)
+    {
+        if (!IsClientInGame(client) || !IsFakeClient(client) || IsClientSourceTV(client))
+            continue;
+
+        char current[CLAN_TAG_LENGTH];
+        CS_GetClientClanTag(client, current, sizeof(current));
+        if (g_szRosterBotClanTag[client][0])
+        {
+            // A Bot settings change can clear the tag written by the roster command.
+            if (!current[0])
+            {
+                CS_SetClientClanTag(client, g_szRosterBotClanTag[client]);
+                continue;
+            }
+            if (StrEqual(current, g_szRosterBotClanTag[client]))
+                continue;
+            g_szRosterBotClanTag[client][0] = '\0';
+        }
+        if (current[0] && !StrEqual(current, g_szAppliedBotClanTag[client]))
+        {
+            g_szAppliedBotClanTag[client][0] = '\0';
+            continue;
+        }
+
+        char configured[64];
+        GetBotClanTag(client, prefixValue, configured, sizeof(configured));
+        LimitClanTag(configured);
+        if (!StrEqual(current, configured))
+            CS_SetClientClanTag(client, configured);
+        strcopy(g_szAppliedBotClanTag[client], sizeof(g_szAppliedBotClanTag[]), configured);
+    }
 }
 
 public Action Command_BotDebug(int iClient, int iArgs)
@@ -615,6 +801,8 @@ public Action Command_ValidateBots(int iClient, int iArgs)
 
 public void OnMapStart()
 {
+    LoadBotClanTags();
+    QueueBotClanTagUpdate();
 	g_iBombRescueUserId = 0;
     g_bSpawnsValid = false;
     g_bIsCompetitive = (g_cvGameMode.IntValue == 1 && g_cvGameType.IntValue == 0);
@@ -1104,7 +1292,7 @@ public Action Timer_PlantGate(Handle hTimer, any data)
 	// engine-side (20s m_planInterval), so calling every tick is safe — it self-limits.
 	if (GetGameTime() >= g_fCarrierCalloutCooldown)
 	{
-		Address pChatter = view_as<Address>(GetEntData(iCarrier, g_iChatterOffset));
+		Address pChatter = LoadAddressFromAddress(GetEntityAddress(iCarrier) + g_iChatterOffset);
 		if (pChatter != Address_Null)
 		{
 			SDKCall(g_hGoingToPlant, pChatter, 0); // UNDEFINED_PLACE; FollowMeme still attaches
@@ -1365,7 +1553,7 @@ int FindNearbyDropForReceiver(int client)
         if (!HasEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex")
             || GetEntPropEnt(weapon, Prop_Send, "m_hOwnerEntity") != -1
             || DropReservationOwner(weapon) != 0) continue;
-        if (eItems_GetWeaponSlotByDefIndex(GetWeaponDefAliased(weapon)) != CS_SLOT_PRIMARY) continue;
+        if (GetBotWeaponSlot(GetWeaponDefAliased(weapon)) != CS_SLOT_PRIMARY) continue;
         if (!CanReachDrop(client, weapon, 72.0)) continue;
         GetEntPropVector(weapon, Prop_Send, "m_vecOrigin", pos);
         float distance = GetVectorDistance(origin, pos);
@@ -1627,7 +1815,7 @@ public Action OnEscapeWeaponSwitch(int iClient, int iWeapon)
 {
     // Also cover native grenade selection, not just plugin-initiated throws.
     if (IsFakeClient(iClient) && IsPlayerAlive(iClient) && GetEntProp(iClient, Prop_Send, "m_bIsScoped")
-        && IsValidEntity(iWeapon) && eItems_GetWeaponSlotByDefIndex(GetWeaponDefAliased(iWeapon)) == CS_SLOT_GRENADE)
+        && IsValidEntity(iWeapon) && GetBotWeaponSlot(GetWeaponDefAliased(iWeapon)) == CS_SLOT_GRENADE)
         return Plugin_Handled;
 
 	if (!IsFakeClient(iClient) || !IsPlayerAlive(iClient) || !IsBombEscapeCommitted(iClient)
@@ -1697,36 +1885,36 @@ public void OnWeaponDropPost(int iClient, int iWeapon)
 
 void InjectAWPPreference(int iClient)
 {
-	Address pProfile = view_as<Address>(GetEntData(iClient, g_iBotProfileOffset));
+	Address pProfile = LoadAddressFromAddress(GetEntityAddress(iClient) + g_iBotProfileOffset);
 	if (pProfile == Address_Null)
 		return;
 
-	int iCount = LoadFromAddress(pProfile + view_as<Address>(0x40), NumberType_Int32);
+	int iCount = LoadFromAddress(pProfile + g_iPrefCount, NumberType_Int32);
 	if (iCount < 0 || iCount > 16)
 		return;
 
 	// Already an AWPer by profile? Don't touch it
 	for (int i = 0; i < iCount; i++)
 	{
-		if (LoadFromAddress(pProfile + view_as<Address>(0x20 + i * 2), NumberType_Int16) == DEFIDX_AWP)
+		if (LoadFromAddress(pProfile + g_iPrefList + i * 2, NumberType_Int16) == DEFIDX_AWP)
 			return;
 	}
 
 	SyncNativeWeaponPreference(iClient, true);
 	// Save canonical IDs so restoration cannot resurrect a stale variant.
-	// Save the preference block (array 0x20-0x3F + count 0x40) as 9 dwords
-	for (int i = 0; i < 9; i++)
-		g_iSavedWeaponPrefs[iClient][i] = LoadFromAddress(pProfile + view_as<Address>(0x20 + i * 4), NumberType_Int32);
+	g_iSavedPrefCount[iClient] = iCount;
+	for (int i = 0; i < sizeof(g_iSavedWeaponPrefs[]); i++)
+		g_iSavedWeaponPrefs[iClient][i] = LoadFromAddress(pProfile + g_iPrefList + i * 2, NumberType_Int16);
 
 	// Shift entries up one slot and prepend the AWP
 	int iNewCount = (iCount < 16) ? iCount + 1 : 16;
 	for (int i = iNewCount - 1; i >= 1; i--)
 	{
-		int iVal = LoadFromAddress(pProfile + view_as<Address>(0x20 + (i - 1) * 2), NumberType_Int16);
-		StoreToAddress(pProfile + view_as<Address>(0x20 + i * 2), iVal, NumberType_Int16);
+		int iVal = LoadFromAddress(pProfile + g_iPrefList + (i - 1) * 2, NumberType_Int16);
+		StoreToAddress(pProfile + g_iPrefList + i * 2, iVal, NumberType_Int16);
 	}
-	StoreToAddress(pProfile + view_as<Address>(0x20), DEFIDX_AWP, NumberType_Int16);
-	StoreToAddress(pProfile + view_as<Address>(0x40), iNewCount, NumberType_Int32);
+	StoreToAddress(pProfile + g_iPrefList, DEFIDX_AWP, NumberType_Int16);
+	StoreToAddress(pProfile + g_iPrefCount, iNewCount, NumberType_Int32);
 
 	g_bAWPPrefInjected[iClient] = true;
     SyncNativeWeaponPreference(iClient, false, true);
@@ -1742,12 +1930,13 @@ void RestoreWeaponPreference(int iClient)
 	if (!IsClientInGame(iClient) || !IsFakeClient(iClient))
 		return;
 
-	Address pProfile = view_as<Address>(GetEntData(iClient, g_iBotProfileOffset));
+	Address pProfile = LoadAddressFromAddress(GetEntityAddress(iClient) + g_iBotProfileOffset);
 	if (pProfile == Address_Null)
 		return;
 
-	for (int i = 0; i < 9; i++)
-		StoreToAddress(pProfile + view_as<Address>(0x20 + i * 4), g_iSavedWeaponPrefs[iClient][i], NumberType_Int32);
+	for (int i = 0; i < sizeof(g_iSavedWeaponPrefs[]); i++)
+		StoreToAddress(pProfile + g_iPrefList + i * 2, g_iSavedWeaponPrefs[iClient][i], NumberType_Int16);
+	StoreToAddress(pProfile + g_iPrefCount, g_iSavedPrefCount[iClient], NumberType_Int32);
     SyncNativeWeaponPreference(iClient, false, true);
 }
 
@@ -1761,6 +1950,7 @@ public void OnClientPostAdminCheck(int iClient)
         return;
     }
 
+    QueueBotClanTagUpdate();
     g_iProfileRank[iClient] = Math_GetRandomInt(1, 40);
     g_bIsProBot[iClient] = IsBotInDatabase(iClient);
 
@@ -2299,8 +2489,8 @@ public Action Timer_BombEscape(Handle hTimer, any data)
 		if (!bAllowWalk)
 		{
 			// Renewed every 0.25s tick while vetoed; expires naturally when allowed
-			SetEntDataFloat(i, g_iMustRunTimerOffset, 0.5);
-			SetEntDataFloat(i, g_iMustRunTimerOffset + 4, GetGameTime() + 0.5);
+			SetEntDataFloat(i, g_iRunDuration, 0.5);
+			SetEntDataFloat(i, g_iRunTimestamp, GetGameTime() + 0.5);
 		}
 	}
 
@@ -2331,8 +2521,8 @@ public Action Timer_BombEscape(Handle hTimer, any data)
                     BotEquipBestWeapon(i, true);
                     g_fContestDefuseOrder[i] = GetGameTime() + 0.75;
                 }
-                SetEntDataFloat(i, g_iMustRunTimerOffset, 0.5);
-                SetEntDataFloat(i, g_iMustRunTimerOffset + 4, GetGameTime() + 0.5);
+                SetEntDataFloat(i, g_iRunDuration, 0.5);
+                SetEntDataFloat(i, g_iRunTimestamp, GetGameTime() + 0.5);
             }
             continue;
         }
@@ -2628,11 +2818,11 @@ void MaintainBombEscape(int iClient, float fTimeLeft)
 	SetDisposition(iClient, OPPORTUNITY_FIRE);
 	if (!bSafe)
 	{
-		SetEntDataFloat(iClient, g_iMustRunTimerOffset, 0.5);
-		SetEntDataFloat(iClient, g_iMustRunTimerOffset + 4, fNow + 0.5);
+		SetEntDataFloat(iClient, g_iRunDuration, 0.5);
+		SetEntDataFloat(iClient, g_iRunTimestamp, fNow + 0.5);
 	}
 	if (fNow < g_fEscapeNextOrder[iClient]) return;
-	Address pState = view_as<Address>(GetEntData(iClient, g_iBotStateOffset));
+	Address pState = LoadAddressFromAddress(GetEntityAddress(iClient) + g_iBotStateOffset);
 	if (bSafe && g_iBombEscapeDecision[iClient] == 2)
 	{
 		int iEnemy = BotGetEnemy(iClient);
@@ -2681,7 +2871,7 @@ void MaintainBombEscape(int iClient, float fTimeLeft)
 		// Keep the dedicated escape state. MoveTo can immediately Idle on CTs
 		// during a plant, and loses the escape state's continuous path renewal.
 		SDKCall(g_hEscapeFromBomb, iClient);
-		g_pEscapeExpectedState[iClient] = view_as<Address>(GetEntData(iClient, g_iBotStateOffset));
+		g_pEscapeExpectedState[iClient] = LoadAddressFromAddress(GetEntityAddress(iClient) + g_iBotStateOffset);
 		g_fEscapeNextOrder[iClient] = fNow + 1.0;
 		if (bStalled || bWasHolding)
 		{
@@ -2745,7 +2935,7 @@ public void Output_PropDoorMoving(const char[] szOutput, int iCaller, int iActiv
 		if (i == iActivator || !IsValidClient(i) || !IsPlayerAlive(i) || !IsFakeClient(i))
 			continue;
 
-		BotOnAudibleEvent(i, view_as<Event>(null), iActivator, 1100.0, PRIORITY_MEDIUM, false, false, fDoorPos);
+		BotOnAudibleEvent(i, iActivator, 1100.0, PRIORITY_MEDIUM, false, false, fDoorPos);
 	}
 }
 
@@ -2959,7 +3149,7 @@ public void OnBombBeginPlant(Event eEvent, const char[] szName, bool bDontBroadc
 		if (i == iPlanter || !IsValidClient(i) || !IsPlayerAlive(i) || !IsFakeClient(i) || GetClientTeam(i) == GetClientTeam(iPlanter))
 			continue;
 
-		BotOnAudibleEvent(i, eEvent, iPlanter, 1100.0, PRIORITY_HIGH, true, false, fPlanterPos);
+		BotOnAudibleEvent(i, iPlanter, 1100.0, PRIORITY_HIGH, true, false, fPlanterPos);
 
 		if (!g_bIsProBot[i] || !CanThrowNade(i) || g_bThrowGrenade[i])
 			continue;
@@ -3123,13 +3313,21 @@ public void OnWeaponFire(Event eEvent, const char[] szName, bool bDontBroadcast)
 
 public void OnThinkPost(int iEnt)
 {
-	SetEntDataArray(iEnt, g_iProfileRankOffset, g_iProfileRank, MAXPLAYERS + 1);
-	SetEntDataArray(iEnt, g_iPlayerColorOffset, g_iPlayerColor, MAXPLAYERS + 1);
+	if (g_iPlayerColorOffset >= 0)
+		SetEntDataArray(iEnt, g_iPlayerColorOffset, g_iPlayerColor, MaxClients + 1);
+	if (g_iProfileRankOffset < 0 && g_hSetCrosshairCode == null)
+		return;
 
-	Address pEntAddr = GetEntityAddress(iEnt);
+	Address pEntAddr = g_hSetCrosshairCode != null ? GetEntityAddress(iEnt) : Address_Null;
 	for (int i = 1; i <= MaxClients; i++)
-		if (IsValidClient(i) && IsFakeClient(i))
+	{
+		if (!IsValidClient(i) || !IsFakeClient(i))
+			continue;
+		if (g_iProfileRankOffset >= 0 && g_iProfileRank[i] > 0)
+			SetEntProp(iEnt, Prop_Send, "m_nPersonaDataPublicLevel", g_iProfileRank[i], _, i);
+		if (g_hSetCrosshairCode != null)
 			SetCrosshairCode(pEntAddr, i, g_szCrosshairCode[i]);
+	}
 }
 
 public Action CS_OnBuyCommand(int iClient, const char[] szWeapon)
@@ -3234,13 +3432,12 @@ public Action CS_OnBuyCommand(int iClient, const char[] szWeapon)
 	return Plugin_Continue;
 }
 
-public MRESReturn BotCOSandSIN(DHookReturn hReturn)
+public MRESReturn CCSBot_ApplyViewDrift()
 {
-	hReturn.Value = 0;
 	return MRES_Supercede;
 }
 
-public MRESReturn CCSBot_GetPartPosition(DHookReturn hReturn, DHookParam hParams)
+public MRESReturn CCSBot_GetPartPosition(int iBot, DHookReturn hReturn, DHookParam hParams)
 {
 	int iPlayer = hParams.Get(1);
 	int iPart = hParams.Get(2);
@@ -3266,13 +3463,10 @@ public MRESReturn CCSBot_OnAudibleEvent(int iBot, DHookParam hParams)
 	if (!IsValidClient(iClient) || GetClientTeam(iBot) == GetClientTeam(iClient))
 		return MRES_Ignored;
 
-	Address pActualOrigin = view_as<Address>(hParams.Get(7));
-	if (pActualOrigin != Address_Null)
+	if (!hParams.IsNull(7))
 	{
 		// Sound origin override (decoys, etc.)
-		g_fOriginalNoisePos[iBot][0] = view_as<float>(LoadFromAddress(pActualOrigin, NumberType_Int32));
-		g_fOriginalNoisePos[iBot][1] = view_as<float>(LoadFromAddress(pActualOrigin + view_as<Address>(4), NumberType_Int32));
-		g_fOriginalNoisePos[iBot][2] = view_as<float>(LoadFromAddress(pActualOrigin + view_as<Address>(8), NumberType_Int32));
+		hParams.GetVector(7, g_fOriginalNoisePos[iBot]);
 	}
 	else
 	{
@@ -3561,7 +3755,11 @@ public MRESReturn CCSBot_SetLookAt(int iClient, DHookParam hParams)
 			BotMimic_StopPlayerMimic(iClient);
 		}
 
-		if (eItems_GetWeaponSlotByWeapon(g_iActiveWeapon[iClient]) == CS_SLOT_KNIFE && GetTask(iClient) != ESCAPE_FROM_BOMB && GetTask(iClient) != ESCAPE_FROM_FLAMES)
+		int activeWeapon = g_iActiveWeapon[iClient];
+		if (activeWeapon > MaxClients && IsValidEntity(activeWeapon)
+			&& HasEntProp(activeWeapon, Prop_Send, "m_iItemDefinitionIndex")
+			&& GetBotWeaponSlot(GetWeaponDefAliased(activeWeapon)) == CS_SLOT_KNIFE
+			&& GetTask(iClient) != ESCAPE_FROM_BOMB && GetTask(iClient) != ESCAPE_FROM_FLAMES)
 			BotEquipBestWeapon(iClient, true);
 
 		g_bDontSwitch[iClient] = true;
@@ -3598,7 +3796,7 @@ public MRESReturn CCSBot_SetLookAt(int iClient, DHookParam hParams)
 	}
 }
 
-public MRESReturn CCSBot_PickNewAimSpot(int iClient, DHookParam hParams)
+public MRESReturn CCSBot_PickNewAimSpot(int iClient)
 {
     if (!g_bIsProBot[iClient])
         return MRES_Ignored;
@@ -3907,6 +4105,7 @@ public Action OnPlayerRunCmd(int iClient, int &iButtons, int &iImpulse, float fV
 
 	float fNow = GetGameTime();
 	int iDefIndex = GetWeaponDefAliased(g_iActiveWeapon[iClient]);
+	int weaponSlot = GetBotWeaponSlot(iDefIndex);
 
 	float fPlayerVelocity[3];
 	GetEntPropVector(iClient, Prop_Data, "m_vecAbsVelocity", fPlayerVelocity);
@@ -3991,7 +4190,7 @@ public Action OnPlayerRunCmd(int iClient, int &iButtons, int &iImpulse, float fV
 		}
 
 		if (fNow >= g_fReloadRetreatCooldown[iClient] && !IsSniperRifle(iDefIndex) &&
-			(eItems_GetWeaponSlotByDefIndex(iDefIndex) == CS_SLOT_PRIMARY || eItems_GetWeaponSlotByDefIndex(iDefIndex) == CS_SLOT_SECONDARY) &&
+			(weaponSlot == CS_SLOT_PRIMARY || weaponSlot == CS_SLOT_SECONDARY) &&
 			GetEntProp(g_iActiveWeapon[iClient], Prop_Data, "m_bInReload"))
 		{
 			bool bEnemyVisible = !!GetEntData(iClient, g_iEnemyVisibleOffset, 1);
@@ -4095,7 +4294,7 @@ public Action OnPlayerRunCmd(int iClient, int &iButtons, int &iImpulse, float fV
 			}
 		}
 
-		if (g_bThrowGrenade[iClient] && eItems_GetWeaponSlotByDefIndex(iDefIndex) == CS_SLOT_GRENADE)
+		if (g_bThrowGrenade[iClient] && weaponSlot == CS_SLOT_GRENADE)
 		{
 			if (!g_bNadeResolved[iClient] && fSpeed < 5.0)
 			{
@@ -4132,7 +4331,7 @@ public Action OnPlayerRunCmd(int iClient, int &iButtons, int &iImpulse, float fV
 	// Leave normal combat stopping/crouching intact while a current enemy exists.
 	if (g_bBombPlanted && GetClientTeam(iClient) == CS_TEAM_CT && !HasLiveCombatEnemy(iClient)
 		&& (GetTask(iClient) == DEFUSE_BOMB || GetTask(iClient) == FIND_TICKING_BOMB)
-		&& GetEntDataFloat(iClient, g_iMustRunTimerOffset + 4) > fNow)
+		&& GetEntDataFloat(iClient, g_iRunTimestamp) > fNow)
 		iButtons &= ~IN_SPEED;
 
 	if (g_bIsProBot[iClient] && GetDisposition(iClient) != IGNORE_ENEMIES)
@@ -4181,7 +4380,7 @@ bool ShouldPrioritizeBombOverWeapons(int iClient)
 		return true;
 
 	Address pFetchState = GetEntityAddress(iClient) + view_as<Address>(g_iBotFetchBombStateOffset);
-	return view_as<Address>(GetEntData(iClient, g_iBotStateOffset)) == pFetchState;
+	return LoadAddressFromAddress(GetEntityAddress(iClient) + g_iBotStateOffset) == pFetchState;
 }
 
 void ProcessWeaponPickup(int iClient)
@@ -4317,7 +4516,8 @@ void ProcessCombat(int iClient, int &iButtons, float fVel[3], float fAngles[3], 
 		BotMimic_StopPlayerMimic(iClient);
 	}
 
-	if ((eItems_GetWeaponSlotByDefIndex(iDefIndex) == CS_SLOT_KNIFE || eItems_GetWeaponSlotByDefIndex(iDefIndex) == CS_SLOT_GRENADE) && GetTask(iClient) != ESCAPE_FROM_BOMB && GetTask(iClient) != ESCAPE_FROM_FLAMES)
+	int weaponSlot = GetBotWeaponSlot(iDefIndex);
+	if ((weaponSlot == CS_SLOT_KNIFE || weaponSlot == CS_SLOT_GRENADE) && GetTask(iClient) != ESCAPE_FROM_BOMB && GetTask(iClient) != ESCAPE_FROM_FLAMES)
 		BotEquipBestWeapon(iClient, true);
 
 	if (bIsEnemyVisible && GetEntityMoveType(iClient) != MOVETYPE_LADDER)
@@ -4399,14 +4599,13 @@ public void OnPlayerSpawn(Event eEvent, const char[] szName, bool bDontBroadcast
     if (!IsFakeClient(iClient))
         return;
 
-    if (g_bIsProBot[iClient])
+    Address pLocalProfile = LoadAddressFromAddress(GetEntityAddress(iClient) + g_iBotProfileOffset);
+    if (g_bIsProBot[iClient] && pLocalProfile != Address_Null)
     {
-        Address pLocalProfile = view_as<Address>(GetEntData(iClient, g_iBotProfileOffset));
-        //All these offsets are inside BotProfileManager::Init which has strings for every botprofile parameter
-        StoreToAddress(pLocalProfile + view_as<Address>(104), view_as<int>(g_fLookAngleMaxAccel[iClient]), NumberType_Int32);
-        StoreToAddress(pLocalProfile + view_as<Address>(116), view_as<int>(g_fLookAngleMaxAccel[iClient]), NumberType_Int32);
-        StoreToAddress(pLocalProfile + view_as<Address>(84), view_as<int>(g_fReactionTime[iClient]), NumberType_Int32);
-        StoreToAddress(pLocalProfile + view_as<Address>(4), view_as<int>(g_fAggression[iClient]), NumberType_Int32);
+        StoreToAddress(pLocalProfile + g_iAccelNormal, view_as<int>(g_fLookAngleMaxAccel[iClient]), NumberType_Int32);
+        StoreToAddress(pLocalProfile + g_iAccelAttacking, view_as<int>(g_fLookAngleMaxAccel[iClient]), NumberType_Int32);
+        StoreToAddress(pLocalProfile + g_iReactionTime, view_as<int>(g_fReactionTime[iClient]), NumberType_Int32);
+        StoreToAddress(pLocalProfile + g_iAggression, view_as<int>(g_fAggression[iClient]), NumberType_Int32);
     }
 
     if (g_bUseUSP[iClient] && GetClientTeam(iClient) == CS_TEAM_CT)
@@ -4430,6 +4629,8 @@ public void BotMimic_OnPlayerStopsMimicing(int iClient, char[] szName, char[] sz
 
 public void OnClientDisconnect(int iClient)
 {
+    g_szRosterBotClanTag[iClient][0] = '\0';
+    g_szAppliedBotClanTag[iClient][0] = '\0';
 	ClearDropClaims(iClient);
 	if (g_bAWPPrefInjected[iClient])
 		RestoreWeaponPreference(iClient);
@@ -4597,7 +4798,15 @@ public void LoadSDK()
 	g_iSafeTimeOffset = SetupOffset(hConf, "CCSBot::m_safeTime");
 	g_iRoundStartOffset = SetupOffset(hConf, "CCSBotManager::m_roundStartTimestamp");
 	g_iEarliestPlantOffset = SetupOffset(hConf, "CCSBotManager::m_earliestBombPlantTimestamp");
-	g_iMustRunTimerOffset = SetupOffset(hConf, "CCSBot::m_mustRunTimer");
+	int runTimer = SetupOffset(hConf, "CCSBot::m_mustRunTimer");
+	g_iPrefList = SetupOffset(hConf, "BotProfile::m_weaponPreference");
+	g_iPrefCount = SetupOffset(hConf, "BotProfile::m_weaponPreferenceCount");
+	g_iAccelNormal = SetupOffset(hConf, "BotProfile::m_lookAngleMaxAccelNormal");
+	g_iAccelAttacking = SetupOffset(hConf, "BotProfile::m_lookAngleMaxAccelAttacking");
+	g_iReactionTime = SetupOffset(hConf, "BotProfile::m_reactionTime");
+	g_iAggression = SetupOffset(hConf, "BotProfile::m_aggression");
+	g_iRunDuration = runTimer + SetupOffset(hConf, "CountdownTimer::m_duration");
+	g_iRunTimestamp = runTimer + SetupOffset(hConf, "CountdownTimer::m_timestamp");
 	g_iLooseBombOffset = SetupOffset(hConf, "CCSBotManager::m_looseBomb");
 
 	StartPrepSDKCall(SDKCall_Player);
@@ -4646,7 +4855,7 @@ public void LoadSDK()
 	StartPrepSDKCall(SDKCall_Player);
 	PrepSDKCall_SetFromConf(hConf, SDKConf_Signature, "CCSBot::SetLookAt");
 	PrepSDKCall_AddParameter(SDKType_String, SDKPass_Pointer);
-	PrepSDKCall_AddParameter(SDKType_Vector, SDKPass_Plain);
+	PrepSDKCall_AddParameter(SDKType_Vector, SDKPass_Pointer);
 	PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
 	PrepSDKCall_AddParameter(SDKType_Float, SDKPass_Plain);
 	PrepSDKCall_AddParameter(SDKType_Bool, SDKPass_Plain);
@@ -4656,11 +4865,13 @@ public void LoadSDK()
 		SetFailState("Failed to create SDKCall: CCSBot::SetLookAt");
 
 	StartPrepSDKCall(SDKCall_Raw);
-	PrepSDKCall_SetFromConf(hConf, SDKConf_Signature, "SetCrosshairCode");
-	PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
-	PrepSDKCall_AddParameter(SDKType_String, SDKPass_Pointer);
-	if ((g_hSetCrosshairCode = EndPrepSDKCall()) == null)
-		SetFailState("Failed to create SDKCall: SetCrosshairCode");
+	if (PrepSDKCall_SetFromConf(hConf, SDKConf_Signature, "SetCrosshairCode"))
+	{
+		PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
+		PrepSDKCall_AddParameter(SDKType_String, SDKPass_Pointer);
+		PrepSDKCall_SetReturnInfo(SDKType_Bool, SDKPass_Plain);
+		g_hSetCrosshairCode = EndPrepSDKCall();
+	}
 
 	StartPrepSDKCall(SDKCall_Player);
 	PrepSDKCall_SetFromConf(hConf, SDKConf_Virtual, "Weapon_Switch");
@@ -4673,6 +4884,7 @@ public void LoadSDK()
 	PrepSDKCall_SetFromConf(hConf, SDKConf_Signature, "CBotManager::IsLineBlockedBySmoke");
 	PrepSDKCall_AddParameter(SDKType_Vector, SDKPass_Pointer);
 	PrepSDKCall_AddParameter(SDKType_Vector, SDKPass_Pointer);
+	PrepSDKCall_AddParameter(SDKType_Float, SDKPass_Plain);
 	PrepSDKCall_SetReturnInfo(SDKType_Bool, SDKPass_Plain);
 	if ((g_hIsLineBlockedBySmoke = EndPrepSDKCall()) == null)
 		SetFailState("Failed to create SDKCall: CBotManager::IsLineBlockedBySmoke");
@@ -4687,15 +4899,14 @@ public void LoadSDK()
 	PrepSDKCall_SetFromConf(hConf, SDKConf_Signature, "CCSPlayer::AddAccount");
 	PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
 	PrepSDKCall_AddParameter(SDKType_Bool, SDKPass_Plain);
-	PrepSDKCall_AddParameter(SDKType_Bool, SDKPass_Plain);
 	PrepSDKCall_AddParameter(SDKType_String, SDKPass_Pointer);
 	if ((g_hAddMoney = EndPrepSDKCall()) == null)
 		SetFailState("Failed to create SDKCall: CCSPlayer::AddAccount");
 
 	StartPrepSDKCall(SDKCall_Player);
 	PrepSDKCall_SetFromConf(hConf, SDKConf_Signature, "CCSBot::OnAudibleEvent");
-	PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
-	PrepSDKCall_AddParameter(SDKType_CBasePlayer, SDKPass_Plain);
+	PrepSDKCall_AddParameter(SDKType_Address, SDKPass_Plain);
+	PrepSDKCall_AddParameter(SDKType_CBasePlayer, SDKPass_Pointer);
 	PrepSDKCall_AddParameter(SDKType_Float, SDKPass_Plain);
 	PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
 	PrepSDKCall_AddParameter(SDKType_Bool, SDKPass_Plain);
@@ -4745,8 +4956,6 @@ public void LoadDetours()
 
 	SetupDetour(hConf, "CCSBot::SetLookAt", Hook_Pre, CCSBot_SetLookAt);
 	SetupDetour(hConf, "CCSBot::PickNewAimSpot", Hook_Post, CCSBot_PickNewAimSpot);
-	SetupDetour(hConf, "BotCOS", Hook_Pre, BotCOSandSIN);
-	SetupDetour(hConf, "BotSIN", Hook_Pre, BotCOSandSIN);
 	SetupDetour(hConf, "CCSBot::GetPartPosition", Hook_Pre, CCSBot_GetPartPosition);
 	SetupDetour(hConf, "CCSBot::OnAudibleEvent", Hook_Pre, CCSBot_OnAudibleEvent);
 	SetupDetour(hConf, "CCSBot::CanSeeLooseBomb", Hook_Post, CCSBot_CanSeeLooseBomb);
@@ -4755,6 +4964,8 @@ public void LoadDetours()
 	SetupDetour(hConf, "CCSBot::Update", Hook_Post, CCSBot_ThinkPost);
 	SetupDetour(hConf, "CCSBot::Upkeep", Hook_Pre, CCSBot_ThinkPre);
 	SetupDetour(hConf, "CCSBot::Upkeep", Hook_Post, CCSBot_ThinkPost);
+	if (hConf.GetMemSig("CCSBot::ApplyViewDrift") != Address_Null)
+		SetupDetour(hConf, "CCSBot::ApplyViewDrift", Hook_Pre, CCSBot_ApplyViewDrift);
 	SetupDetour(hConf, "CCSBot::Wiggle", Hook_Pre, CCSBot_Wiggle);
 
 	delete hConf;
@@ -4819,9 +5030,9 @@ void BotThrowGrenade(int iClient, const float fTarget[3])
 	SDKCall(g_hBotThrowGrenade, iClient, fTarget);
 }
 
-void BotOnAudibleEvent(int iBot, Event eEvent, int iPlayer, float fRange, PriorityType ePriority, bool bIsHostile, bool bIsFootstep = false, const float fActualOrigin[3] = NULL_VECTOR)
+void BotOnAudibleEvent(int iBot, int iPlayer, float fRange, PriorityType ePriority, bool bIsHostile, bool bIsFootstep = false, const float fActualOrigin[3] = NULL_VECTOR)
 {
-	SDKCall(g_hOnAudibleEvent, iBot, eEvent, iPlayer, fRange, ePriority, bIsHostile, bIsFootstep, fActualOrigin);
+	SDKCall(g_hOnAudibleEvent, iBot, Address_Null, iPlayer, fRange, ePriority, bIsHostile, bIsFootstep, fActualOrigin);
 }
 
 int BotGetEnemy(int iClient)
@@ -4834,9 +5045,9 @@ void SetCrosshairCode(Address pCCSPlayerResource, int iClient, const char[] szCo
 	SDKCall(g_hSetCrosshairCode, pCCSPlayerResource, iClient, szCode);
 }
 
-void AddMoney(int iClient, int iAmount, bool bTrackChange, bool bItemBought, const char[] szItemName)
+void AddMoney(int iClient, int iAmount, bool bTrackChange, const char[] szItemName)
 {
-	SDKCall(g_hAddMoney, iClient, iAmount, bTrackChange, bItemBought, szItemName);
+	SDKCall(g_hAddMoney, iClient, iAmount, bTrackChange, szItemName);
 }
 
 void SwitchWeapon(int iClient, int iWeapon)
@@ -4925,11 +5136,24 @@ bool IsCTNearBomb()
 	return false;
 }
 
+int FindCarriedWeaponByDefIndex(int client, int defIndex)
+{
+    int count = GetEntPropArraySize(client, Prop_Send, "m_hMyWeapons");
+    for (int i = 0; i < count; i++)
+    {
+        int weapon = GetEntPropEnt(client, Prop_Send, "m_hMyWeapons", i);
+        if (weapon > MaxClients && HasEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex")
+            && GetWeaponDefAliased(weapon) == defIndex)
+            return weapon;
+    }
+    return -1;
+}
+
 int FindNadeByDefIndex(int iClient, const int[] iDefIndices, int iCount)
 {
 	for (int i = 0; i < iCount; i++)
 	{
-		int iWeapon = eItems_FindWeaponByDefIndex(iClient, iDefIndices[i]);
+		int iWeapon = FindCarriedWeaponByDefIndex(iClient, iDefIndices[i]);
 		if (IsValidEntity(iWeapon))
 			return iWeapon;
 	}
@@ -5059,7 +5283,7 @@ int GetNearestGrenade(int iClient)
 		if (GetClientTeam(iClient) != sNade.iTeam)
 			continue;
 
-		int iEntity = eItems_FindWeaponByDefIndex(iClient, sNade.iDefIndex);
+		int iEntity = FindCarriedWeaponByDefIndex(iClient, sNade.iDefIndex);
 		if (!IsValidEntity(iEntity))
 			continue;
 
@@ -5110,7 +5334,7 @@ stock int ReplaceWeapon(int iClient, int iSlot, const char[] szClass, bool bHand
 		if (eWeaponID != CSWeapon_NONE)
 		{
 			int iPrice = CS_GetWeaponPrice(iClient, eWeaponID);
-			AddMoney(iClient, -iPrice, true, true, szClass);
+			AddMoney(iClient, -iPrice, true, szClass);
 		}
 	}
 
@@ -5694,7 +5918,7 @@ float GetNadeDetonateTime(int iNadeDefIndex)
 
 stock bool LineGoesThroughSmoke(const float fFrom[3], const float fTo[3])
 {	
-    return SDKCall(g_hIsLineBlockedBySmoke, g_pTheBots, fFrom, fTo);
+    return SDKCall(g_hIsLineBlockedBySmoke, g_pTheBots, fFrom, fTo, 1.0);
 }
 
 stock bool IsSniperRifle(int iDefIndex)
