@@ -1,24 +1,13 @@
 #include <sourcemod>
 #include <sdktools>
 
-int g_iMaxClients		= 0;
+float g_fTimer = 0.0;
 
-float g_fTimer		= 0.0;
+ConVar g_hMinPing;
+ConVar g_hMaxPing;
+ConVar g_hInterval;
 
-char g_szPlayerManager[50] = "";
-
-// Entities
-int g_iPlayerManager	= -1;
-
-// Offsets
-int g_iPing				= -1;
-
-// ConVars
-ConVar g_hMinPing 	= null;
-ConVar g_hMaxPing	= null;
-ConVar g_hInterval	= null;
-
-#define PLUGIN_VERSION "1.0.1"
+#define PLUGIN_VERSION "1.0.2"
 
 public Plugin myinfo =
 {
@@ -33,45 +22,45 @@ public void OnPluginStart()
 {
 	CreateConVar("bp_version", PLUGIN_VERSION, "", FCVAR_REPLICATED | FCVAR_NOTIFY);
 
-	g_hMinPing	= CreateConVar("bp_minping", "25");
-	g_hMaxPing	= CreateConVar("bp_maxping", "100");
-	g_hInterval	= CreateConVar("bp_interval", "5");
-
-	g_iPing	= FindSendPropInfo("CPlayerResource", "m_iPing");
-
-	char szBuffer[100];
-	GetGameFolderName(szBuffer, sizeof(szBuffer));
-
-	if(StrEqual("csgo", szBuffer))
-	strcopy(g_szPlayerManager, sizeof(g_szPlayerManager), "cs_player_manager");
-	else if(StrEqual("dod", szBuffer))
-	strcopy(g_szPlayerManager, sizeof(g_szPlayerManager), "dod_player_manager");
-	else
-	strcopy(g_szPlayerManager, sizeof(g_szPlayerManager), "player_manager");
+	g_hMinPing = CreateConVar("bp_minping", "25");
+	g_hMaxPing = CreateConVar("bp_maxping", "100");
+	g_hInterval = CreateConVar("bp_interval", "5");
 }
 
 public void OnMapStart()
 {
-	g_iMaxClients		= MaxClients;
-	g_iPlayerManager	= FindEntityByClassname(g_iMaxClients + 1, g_szPlayerManager);
-	g_fTimer			= 0.0;
+	g_fTimer = 0.0;
 }
 
 public void OnGameFrame()
 {
-	if(g_fTimer < GetGameTime() - g_hInterval.IntValue)
-	{
-		g_fTimer = GetGameTime();
-
-		if(g_iPlayerManager == -1 || g_iPing == -1)
+	float fNow = GetGameTime();
+	if (fNow - g_fTimer <= g_hInterval.IntValue)
 		return;
 
-		for(int i = 1; i <= g_iMaxClients; i++)
-		{
-			if(!IsValidEdict(i) || !IsClientInGame(i) || !IsFakeClient(i))
+	g_fTimer = fNow;
+
+	int iResource = GetPlayerResourceEntity();
+	if (iResource == -1 || !HasEntProp(iResource, Prop_Send, "m_iPing"))
+		return;
+
+	int iPingCount = GetEntPropArraySize(iResource, Prop_Send, "m_iPing");
+	int iMinPing = g_hMinPing.IntValue;
+	int iMaxPing = g_hMaxPing.IntValue;
+	if (iMinPing > iMaxPing)
+	{
+		int iSwap = iMinPing;
+		iMinPing = iMaxPing;
+		iMaxPing = iSwap;
+	}
+
+	for (int i = 1; i <= MaxClients && i < iPingCount; i++)
+	{
+		if (!IsClientInGame(i) || !IsFakeClient(i) || IsClientSourceTV(i) || IsClientReplay(i))
 			continue;
 
-			SetEntData(g_iPlayerManager, g_iPing + (i * 4), GetRandomInt(g_hMinPing.IntValue, g_hMaxPing.IntValue));
-		}
+		int iPing = GetRandomInt(iMinPing, iMaxPing);
+		if (iPing != GetEntProp(iResource, Prop_Send, "m_iPing", 4, i))
+			SetEntProp(iResource, Prop_Send, "m_iPing", iPing, 4, i);
 	}
 }

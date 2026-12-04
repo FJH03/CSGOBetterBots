@@ -844,6 +844,14 @@ public void OnMapStart()
     for (int i = 1; i <= MaxClients; i++)
         if (IsClientInGame(i))
         {
+            if (g_iProfileRank[i] == 0 && IsFakeClient(i) && !IsClientSourceTV(i))
+            {
+                int iRank = -1;
+                if (g_iProfileRankOffset >= 0 && g_iPlayerResourceEntity != -1)
+                    iRank = GetEntProp(g_iPlayerResourceEntity, Prop_Send, "m_nPersonaDataPublicLevel", _, i);
+                g_iProfileRank[i] = (iRank >= 1 && iRank <= 40) ? iRank : Math_GetRandomInt(1, 40);
+            }
+
             SDKHook(i, SDKHook_WeaponSwitch, OnEscapeWeaponSwitch);
             SDKHook(i, SDKHook_WeaponCanUse, OnDropWeaponCanUse);
         }
@@ -1951,7 +1959,8 @@ public void OnClientPostAdminCheck(int iClient)
     }
 
     QueueBotClanTagUpdate();
-    g_iProfileRank[iClient] = Math_GetRandomInt(1, 40);
+    if (g_iProfileRank[iClient] == 0)
+        g_iProfileRank[iClient] = Math_GetRandomInt(1, 40);
     g_bIsProBot[iClient] = IsBotInDatabase(iClient);
 
     if (g_bIsProBot[iClient])

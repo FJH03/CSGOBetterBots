@@ -424,33 +424,24 @@ stock int OppositeDirection(int iNavDirection)
 
 stock float NavMeshAreaComputeAdjacentConnectionHeightChange(int iAreaIndex, int iTargetAreaIndex)
 {
-	bool bFoundArea = false;
-	int iNavDirection;
-	
-	for (iNavDirection = 0; iNavDirection < NAV_DIR_COUNT; iNavDirection++)
+	if (!g_bNavMeshBuilt) return 99999999.9;
+
+	int iFirstConnection = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_ConnectionsStartIndex);
+	if (iFirstConnection == -1) return 99999999.9;
+
+	int iLastConnection = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_ConnectionsEndIndex);
+	int iNavDirection = NAV_DIR_COUNT;
+	// Links are stored in direction order, so the first match keeps the same portal.
+	for (int iConnection = iFirstConnection; iConnection <= iLastConnection; iConnection++)
 	{
-		ArrayStack hConnections = NavMeshAreaGetAdjacentList(iAreaIndex, iNavDirection);
-		if (hConnections == null) continue;
-		
-		while (!hConnections.Empty)
+		if (g_hNavMeshAreaConnections.Get(iConnection, NavMeshConnection_AreaIndex) == iTargetAreaIndex)
 		{
-			int iTempAreaIndex = -1;
-			PopStackCell(hConnections, iTempAreaIndex);
-			
-			if (iTempAreaIndex == iTargetAreaIndex)
-			{
-				bFoundArea = true;
-				break;
-			}
+			iNavDirection = g_hNavMeshAreaConnections.Get(iConnection, NavMeshConnection_Direction);
+			break;
 		}
-		
-		delete hConnections;
-		
-		if (bFoundArea) break;
 	}
-	
-	if (!bFoundArea) return 99999999.9;
-	
+	if (iNavDirection == NAV_DIR_COUNT) return 99999999.9;
+
 	float flMyEdge[3];
 	float flHalfWidth;
 	NavMeshAreaComputePortal(iAreaIndex, iTargetAreaIndex, iNavDirection, flMyEdge, flHalfWidth);
@@ -479,7 +470,8 @@ ArrayStack NavMeshCollectSurroundingAreas(int iStartAreaIndex, float flTravelDis
 	
 	NavMeshAreaClearSearchLists();
 	
-	NavMeshAreaAddToOpenList(iStartAreaIndex);
+	// Every node has the same priority. Preserve FIFO order with a direct tail insert.
+	NavMeshAreaAddToOpenListTail(iStartAreaIndex);
 	g_hNavMeshAreas.Set(iStartAreaIndex, 0, NavMeshArea_TotalCost);
 	g_hNavMeshAreas.Set(iStartAreaIndex, 0, NavMeshArea_CostSoFar);
 	g_hNavMeshAreas.Set(iStartAreaIndex, -1, NavMeshArea_Parent);
@@ -507,38 +499,41 @@ ArrayStack NavMeshCollectSurroundingAreas(int iStartAreaIndex, float flTravelDis
 		
 		NavMeshAreaMark(iAreaIndex);
 		
-		for (int iNavDir = 0; iNavDir < NAV_DIR_COUNT; iNavDir++)
+		int iNextConnection = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_ConnectionsStartIndex);
+		if (iNextConnection == -1) continue;
+
+		int iLastConnection = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_ConnectionsEndIndex);
+		int iAreaCost = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_CostSoFar);
+		float flAreaCenter[3];
+		NavMeshAreaGetCenter(iAreaIndex, flAreaCenter);
+
+		// Keep direction order and walk each group in the former stack's pop order.
+		while (iNextConnection <= iLastConnection)
 		{
-			ArrayStack hConnections = NavMeshAreaGetAdjacentList(iAreaIndex, iNavDir);
-			if (hConnections != null)
+			int iFirstInDirection = iNextConnection;
+			int iNavDir = g_hNavMeshAreaConnections.Get(iFirstInDirection, NavMeshConnection_Direction);
+			do
 			{
-				while (!hConnections.Empty)
-				{
-					int iAdjacentAreaIndex = -1;
-					PopStackCell(hConnections, iAdjacentAreaIndex);
-					
-					if (view_as<bool>(g_hNavMeshAreas.Get(iAdjacentAreaIndex, NavMeshArea_Blocked))) continue;
-					
-					if (!NavMeshAreaIsMarked(iAdjacentAreaIndex))
-					{
-						g_hNavMeshAreas.Set(iAdjacentAreaIndex, 0, NavMeshArea_TotalCost);
-						g_hNavMeshAreas.Set(iAdjacentAreaIndex, iAreaIndex, NavMeshArea_Parent);
-						g_hNavMeshAreas.Set(iAdjacentAreaIndex, iNavDir, NavMeshArea_ParentHow);
-						
-						int iDistAlong = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_CostSoFar);
-						
-						float flAdjacentAreaCenter[3]; 
-						float flAreaCenter[3];
-						NavMeshAreaGetCenter(iAreaIndex, flAreaCenter);
-						NavMeshAreaGetCenter(iAdjacentAreaIndex, flAdjacentAreaCenter);
-						
-						iDistAlong += RoundToFloor(GetVectorDistance(flAdjacentAreaCenter, flAreaCenter));
-						g_hNavMeshAreas.Set(iAdjacentAreaIndex, iDistAlong, NavMeshArea_CostSoFar);
-						NavMeshAreaAddToOpenList(iAdjacentAreaIndex);
-					}
-				}
-				
-				delete hConnections;
+				iNextConnection++;
+			}
+			while (iNextConnection <= iLastConnection &&
+				g_hNavMeshAreaConnections.Get(iNextConnection, NavMeshConnection_Direction) == iNavDir);
+
+			for (int iConnection = iNextConnection - 1; iConnection >= iFirstInDirection; iConnection--)
+			{
+				int iAdjacentAreaIndex = g_hNavMeshAreaConnections.Get(iConnection, NavMeshConnection_AreaIndex);
+				if (g_hNavMeshAreas.Get(iAdjacentAreaIndex, NavMeshArea_Blocked) ||
+					NavMeshAreaIsMarked(iAdjacentAreaIndex)) continue;
+
+				g_hNavMeshAreas.Set(iAdjacentAreaIndex, 0, NavMeshArea_TotalCost);
+				g_hNavMeshAreas.Set(iAdjacentAreaIndex, iAreaIndex, NavMeshArea_Parent);
+				g_hNavMeshAreas.Set(iAdjacentAreaIndex, iNavDir, NavMeshArea_ParentHow);
+
+				float flAdjacentAreaCenter[3];
+				NavMeshAreaGetCenter(iAdjacentAreaIndex, flAdjacentAreaCenter);
+				int iDistAlong = iAreaCost + RoundToFloor(GetVectorDistance(flAdjacentAreaCenter, flAreaCenter));
+				g_hNavMeshAreas.Set(iAdjacentAreaIndex, iDistAlong, NavMeshArea_CostSoFar);
+				NavMeshAreaAddToOpenListTail(iAdjacentAreaIndex);
 			}
 		}
 	}
@@ -550,7 +545,7 @@ bool NavMeshBuildPath(int iStartAreaIndex,
 	int iGoalAreaIndex,
 	const float flGoalPos[3],
 	Handle hCostFunctionPlugin,
-	NavPathCostFunctor iCostFunction,
+	Function iCostFunction,
 	any iCostData=0,
 	int &iClosestAreaIndex=-1,
 	float flMaxPathLength=0.0,
@@ -2501,13 +2496,15 @@ stock int NavMeshGetNearestArea(float flPos[3], bool bAnyZ=false, float flMaxDis
 					continue;
 				}
 				
-				ArrayStack hAreas = NavMeshGridGetAreas(x, y);
-				if (hAreas != null)
+				int iGridIndex = x + y * g_iNavMeshGridSizeX;
+				int iListStartIndex = g_hNavMeshGrid.Get(iGridIndex, NavMeshGrid_ListStartIndex);
+				if (iListStartIndex != -1)
 				{
-					while (!hAreas.Empty)
+					int iListEndIndex = g_hNavMeshGrid.Get(iGridIndex, NavMeshGrid_ListEndIndex);
+					// Preserve the order used when popping candidates from the stack.
+					for (int iListIndex = iListEndIndex; iListIndex >= iListStartIndex; iListIndex--)
 					{
-						int iAreaIndex = -1;
-						PopStackCell(hAreas, iAreaIndex);
+						int iAreaIndex = g_hNavMeshGridLists.Get(iListIndex, NavMeshGridList_AreaIndex);
 						
 						int iAreaNearSearchMarker = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_NearSearchMarker);
 						if (iAreaNearSearchMarker == iSearchMarker) continue;
@@ -2593,8 +2590,6 @@ stock int NavMeshGetNearestArea(float flPos[3], bool bAnyZ=false, float flMaxDis
 						
 						iShiftLimit = iShift + 1;
 					}
-					
-					delete hAreas;
 				}
 			}
 		}
@@ -3637,7 +3632,7 @@ public int Native_NavMeshBuildPath(Handle plugin, int numParams)
 		view_as<int>(GetNativeCell(2)), 
 		flGoalPos,
 		plugin,
-		view_as<NavPathCostFunctor>(GetNativeFunction(4)),
+		GetNativeFunction(4),
 		GetNativeCell(5),
 		iClosestIndex,
 		view_as<float>(GetNativeCell(7)),
@@ -4218,7 +4213,7 @@ public int Native_TerrorNavMeshGetZombiePopulation(Handle plugin, int numParams)
 
 public int Native_TerrorNavMeshGetNavMaxViewDistance(Handle plugin, int numParams)
 {
-	return g_TerrorNavMeshNavMaxViewDistance;
+	return view_as<int>(g_TerrorNavMeshNavMaxViewDistance);
 }
 
 public int Native_TerrorNavAreaGetSpawnAttributes(Handle plugin, int numParams)
